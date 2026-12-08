@@ -64,6 +64,13 @@ Page({
       const memberLabel = isMember ? (user.member.name || '会员') : '';
       const hours = data.store?.hours || {};
       const hoursText = hours.open && hours.close ? `${hours.open} - ${hours.close}` : '';
+      const localCover = {
+        a: '/images/products/set38a-1.jpg',
+        set38b: '/images/products/set38b-1.jpg',
+        b: '/images/products/set58-1.jpg',
+        set98: '/images/products/set98-1.jpg',
+        d: '/images/products/custom-example.jpg',
+      };
       const products = data.products.map((p) => {
         const listPrice = Number(p.oldPrice);
         const unitPrice = Math.round(listPrice * rate * 100) / 100;
@@ -75,7 +82,7 @@ Page({
           showListStrike: isMember && unitPrice < listPrice,
           showMemberHint: !isMember,
           memberHintText: '绑定手机号享会员价',
-          cover: (p.imageUrl && String(p.imageUrl).trim()) || '/images/empty/goods.png',
+          cover: localCover[p.id] || (p.imageUrl && String(p.imageUrl).trim()) || '/images/empty/goods.png',
         });
       });
       this._userKey = this.userKey(user);
@@ -143,7 +150,27 @@ Page({
 
   openDetail(e) {
     const product = this.data.products.find((p) => p.id === e.currentTarget.dataset.id);
-    this.setData({ detail: Object.assign({}, product, { qty: this.data.qtyMap[product.id] || 0 }) });
+    const galleryById = {
+      a: ['/images/products/set38a-1.jpg', '/images/products/set38a-2.jpg'],
+      set38b: ['/images/products/set38b-1.jpg', '/images/products/set38b-2.jpg'],
+      b: ['/images/products/set58-1.jpg', '/images/products/set58-2.jpg'],
+      set98: ['/images/products/set98-1.jpg', '/images/products/set98-2.jpg'],
+      d: ['/images/products/custom-example.jpg'],
+    };
+    const gallery = galleryById[product.id] || [product.cover];
+    this.setData({
+      detail: Object.assign({}, product, {
+        qty: this.data.qtyMap[product.id] || 0,
+        gallery,
+      }),
+    });
+  },
+
+  previewDetailImage(e) {
+    const detail = this.data.detail;
+    if (!detail) return;
+    const urls = detail.gallery && detail.gallery.length ? detail.gallery : [detail.cover];
+    wx.previewImage({ urls, current: e.currentTarget.dataset.src || urls[0] });
   },
   closeDetail() { this.setData({ detail: null }); },
   addFromDetail() {

@@ -74,17 +74,17 @@ try {
   assert.equal(couponA.title, '10元邀新券');
   assert.equal(couponA.status, 'available');
 
-  // List price 38*2 + 28 = 104; 白银 (phone bound) 98折 -> 101.92; coupon 满100减10.
-  const items = [{ productId: 'a', quantity: 2 }, { productId: 'd', quantity: 1 }];
+  // List price 38*2 + 58 = 134; 白银 (phone bound) 98折 -> 131.32; coupon 满100减10.
+  const items = [{ productId: 'a', quantity: 2 }, { productId: 'b', quantity: 1 }];
   const tooLow = await request('/api/cart/quote', { token, ...post({ items: [{ productId: 'd', quantity: 1 }], couponId: couponA.id }) });
   assert.equal(tooLow.status, 400);
   assert.equal(tooLow.body.error.code, 'COUPON_THRESHOLD');
   const quote = await request('/api/cart/quote', { token, ...post({ items, couponId: couponA.id }) });
   assert.equal(quote.status, 200);
-  assert.equal(quote.body.subtotal, 104);
-  assert.equal(quote.body.discount, 2.08);
+  assert.equal(quote.body.subtotal, 134);
+  assert.equal(quote.body.discount, 2.68);
   assert.equal(quote.body.memberName, '白银会员');
-  assert.equal(quote.body.total, 91.92);
+  assert.equal(quote.body.total, 121.32);
 
   const order = await request('/api/orders', {
     token,
@@ -92,7 +92,7 @@ try {
   });
   assert.equal(order.status, 201);
   const orderId = order.body.order.id;
-  assert.equal(order.body.order.totals.total, 91.92);
+  assert.equal(order.body.order.totals.total, 121.32);
   assert.equal(order.body.order.address.detail, '测试路 1 号');
   assert.equal(order.body.order.statusText, '待支付');
   assert.equal(order.body.order.userId, undefined);
@@ -112,7 +112,7 @@ try {
 
   const membership = await request('/api/membership', { token });
   assert.equal(membership.body.member.level, 1);
-  assert.equal(membership.body.member.points, 91);
+  assert.equal(membership.body.member.points, 121);
   assert.equal(membership.body.member.next.name, '黄金会员');
   assert.equal(membership.body.levels[1].discountText, '9.5折');
   const points = await request('/api/points', { token });

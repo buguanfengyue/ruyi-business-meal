@@ -54,7 +54,9 @@ function validateProduct(body, db, existing = {}) {
   const categoryId = merged.categoryId ? str(merged.categoryId, 40) : null;
   if (categoryId && !db.one('SELECT 1 AS x FROM categories WHERE id = :id', { id: categoryId })) throw httpError(400, 'CATEGORY_NOT_FOUND', '分类不存在');
   const imageUrl = str(merged.imageUrl, 500);
-  if (imageUrl && !/^https:\/\//.test(imageUrl)) throw httpError(400, 'INVALID_FIELD', '商品图片必须是 https 地址');
+  if (imageUrl && !/^https:\/\//.test(imageUrl) && !/^\/images\//.test(imageUrl)) {
+    throw httpError(400, 'INVALID_FIELD', '商品图片须为 https 地址或小程序本地路径 /images/...');
+  }
   const listPrice = money(merged.oldPrice ?? merged.listPrice ?? merged.price, '原价', { min: 0.01 });
   return {
     name,

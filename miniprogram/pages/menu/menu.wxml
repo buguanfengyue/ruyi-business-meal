@@ -83,7 +83,19 @@
 
   <view wx:if="{{detail}}" class="mask detail-mask" bindtap="closeDetail">
     <view class="sheet" catchtap="noop">
-      <image class="detail-image" src="{{detail.cover}}" mode="aspectFill" />
+      <image class="detail-image" src="{{detail.cover}}" mode="aspectFill" data-src="{{detail.cover}}" bindtap="previewDetailImage" />
+      <scroll-view wx:if="{{detail.gallery.length > 1}}" scroll-x class="detail-gallery">
+        <image
+          wx:for="{{detail.gallery}}"
+          wx:key="*this"
+          class="detail-thumb"
+          src="{{item}}"
+          mode="aspectFill"
+          data-src="{{item}}"
+          bindtap="previewDetailImage"
+        />
+      </scroll-view>
+      <view class="detail-note">图片仅供参考，以实际供餐为准</view>
       <view class="detail-name">{{detail.name}}</view>
       <view class="product-desc">{{detail.description}}</view>
       <view class="sheet-foot"><text class="sum-price">¥{{detail.priceText}}</text><button class="btn-red small" bindtap="addFromDetail">加入购物车{{detail.qty ? '（已选' + detail.qty + '）' : ''}}</button></view>

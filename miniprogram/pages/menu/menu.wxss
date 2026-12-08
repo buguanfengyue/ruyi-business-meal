@@ -56,6 +56,9 @@ page { height: 100%; display: flex; flex-direction: column; }
 .bag-thumb { width: 72rpx; height: 72rpx; border-radius: 10rpx; margin-right: 16rpx; background: #f3f3f3; }
 .bag-name { flex: 1; font-size: 26rpx; display: flex; flex-direction: column; gap: 6rpx; }
 .detail-image { height: 420rpx; width: calc(100% + 56rpx); margin: -32rpx -28rpx 24rpx; border-radius: 28rpx 28rpx 0 0; background: #f3f3f3; }
+.detail-gallery { white-space: nowrap; margin: -8rpx 0 16rpx; }
+.detail-thumb { display: inline-block; width: 120rpx; height: 120rpx; margin-right: 12rpx; border-radius: 16rpx; background: #f3f3f3; vertical-align: top; }
+.detail-note { color: #999; font-size: 22rpx; margin-bottom: 12rpx; }
 .detail-name { font-size: 36rpx; font-weight: 700; }
 .register { text-align: center; }
 .register-avatar { width: 120rpx; height: 120rpx; border-radius: 50%; margin: 0 auto 20rpx; background: #282522; }

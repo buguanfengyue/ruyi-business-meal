@@ -99,11 +99,12 @@ try {
 
   const menu = page('menu');
   await menu.onLoad();
-  assert.equal(menu.data.list.length, 3);
-  menu.pickCat(ev({ id: 'soup' })); assert.equal(menu.data.list.length, 1);
+  assert.equal(menu.data.list.length, 5);
+  menu.pickCat(ev({ id: 'set98' })); assert.equal(menu.data.list.length, 1);
   menu.onSearch(ev({}, '58元')); await wait(200); assert.equal(menu.data.list.length, 1);
   menu.onSearch(ev({}, '')); await wait(200);
-  menu.add(ev({ id: 'a' })); menu.add(ev({ id: 'a' })); menu.add(ev({ id: 'd' }));
+  menu.pickCat(ev({ id: 'recommend' }));
+  menu.add(ev({ id: 'a' })); menu.add(ev({ id: 'a' })); menu.add(ev({ id: 'b' }));
   assert.equal(menu.data.count, 3);
   assert.equal(menu.data.qtyMap.a, 2);
   assert.ok(typeof menu.onShareAppMessage().path === 'string');
@@ -124,14 +125,14 @@ try {
 
   const checkout = page('checkout');
   checkout.onLoad(); checkout.onShow(); await wait(300);
-  assert.equal(checkout.data.quote.totalText, '101.92');
+  assert.equal(checkout.data.quote.totalText, '131.32');
   assert.ok(checkout.data.addressId, '自动选中地址');
   assert.equal(checkout.data.couponText, '2张可用');
   checkout.chooseCoupon();
   assert.equal(checkout.data.showCoupons, true);
   checkout.pickCoupon(ev({ id: checkout.data.coupons[0].id }));
   await wait(200);
-  assert.equal(checkout.data.quote.totalText, '91.92');
+  assert.equal(checkout.data.quote.totalText, '121.32');
   checkout.onSchedule({ detail: { value: '2' } });
   await checkout.submit();
   const redirect = log.at(-1);
@@ -199,7 +200,7 @@ try {
 
   const points = page('points');
   await points.onShow();
-  assert.equal(points.data.data.points, 91);
+  assert.equal(points.data.data.points, 121);
 
   const coupons = page('coupons');
   coupons.onLoad({}); await coupons.onShow();

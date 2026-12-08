@@ -144,10 +144,10 @@ try {
   assert.equal(paid.status, 'paid');
   assert.equal((await notify('TRANSACTION.SUCCESS', tx(order.id, 3800))).status, 204, '重复通知幂等');
 
-  /* wrong amount is rejected */
+  /* wrong amount is rejected (d is ¥0.01 / 1 fen; notify with 2 fen) */
   const order2 = (await request('/api/orders', { token, method: 'POST', body: { fulfillment: 'pickup', items: [{ productId: 'd', quantity: 1 }], customer: { phone: '13800000000' } } })).body.order;
   await request(`/api/orders/${order2.id}/pay`, { token, method: 'POST' });
-  assert.equal((await notify('TRANSACTION.SUCCESS', tx(order2.id, 1))).status, 500);
+  assert.equal((await notify('TRANSACTION.SUCCESS', tx(order2.id, 2))).status, 500);
   assert.equal((await request(`/api/orders/${order2.id}`, { token })).body.order.status, 'pending_payment', '金额不符不入账');
 
   /* lost notification -> client sync queries WeChat Pay */

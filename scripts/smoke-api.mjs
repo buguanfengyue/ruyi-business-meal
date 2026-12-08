@@ -46,11 +46,16 @@ try {
 
   const bootstrap = await request('/api/bootstrap');
   assert.equal(bootstrap.response.status, 200);
-  assert.equal(bootstrap.body.products.length, 3);
+  assert.equal(bootstrap.body.products.length, 5);
 
-  const products = await request('/api/products?category=soup');
+  const products = await request('/api/products?category=recommend');
   assert.equal(products.response.status, 200);
-  assert.equal(products.body.products[0].id, 'd');
+  assert.ok(products.body.products.some((p) => p.id === 'd'));
+  const setA = await request('/api/products?category=a');
+  assert.equal(setA.body.products[0].id, 'a');
+  assert.ok(String(setA.body.products[0].imageUrl || '').includes('/images/products/'));
+  assert.equal((await request('/api/products?category=set38b')).body.products[0].id, 'set38b');
+  assert.equal((await request('/api/products?category=set98')).body.products[0].id, 'set98');
 
   const login = await request('/api/auth/login', {
     method: 'POST',
@@ -82,7 +87,7 @@ try {
   assert.equal(order.response.status, 201);
   assert.match(order.body.order.id, /^RY/);
   assert.equal(order.body.order.items.length, 2);
-  assert.equal(order.body.order.totals.total, 101.92);
+  assert.equal(order.body.order.totals.total, 74.49);
 
   const orders = await request('/api/orders', { headers: authHeaders });
   assert.equal(orders.response.status, 200);

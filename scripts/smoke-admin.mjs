@@ -66,7 +66,7 @@ try {
   assert.equal(tabbed.body.total, 1);
   assert.equal(tabbed.body.tabCounts.unpaid, 0);
   assert.equal(tabbed.body.summary.paid, 37.24);
-  const byName = await request(`/api/admin/orders?q=${encodeURIComponent('38元A套餐')}`, { token: admin });
+  const byName = await request(`/api/admin/orders?q=${encodeURIComponent('38元·A招牌套餐')}`, { token: admin });
   assert.equal(byName.body.total, 1, '可按商品名搜索订单');
   assert.equal((await request(`/api/admin/orders/${order1.id}/accept`, { token: admin, method: 'POST' })).body.order.status, 'preparing');
   const lateCancel = await request(`/api/orders/${order1.id}/cancel`, { token: alice, method: 'POST' });

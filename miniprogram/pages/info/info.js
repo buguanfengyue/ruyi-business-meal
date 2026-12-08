@@ -5,6 +5,12 @@ const PAGES = {
     image: '/images/ui/boss-wechat-qr.jpg',
     imageMode: 'aspectFit',
   },
+  certs: {
+    title: '资质认证',
+    text: '青岛如一国餐饮管理有限公司：食品安全管理体系认证、质量管理体系认证。',
+    image: '/images/products/certs.jpg',
+    imageMode: 'widthFix',
+  },
 };
 
 Page({

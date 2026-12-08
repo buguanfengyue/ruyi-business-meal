@@ -57,15 +57,65 @@ export const DEFAULT_SETTINGS = {
 
 export const DEFAULT_CATEGORIES = [
   { id: 'recommend', label: '推荐', emoji: '', sort: 0 },
-  { id: 'a', label: '38元A套餐', emoji: '🍕', sort: 1 },
-  { id: 'soup', label: '例汤', emoji: '🍲', sort: 2 },
+  { id: 'a', label: '38元A招牌', emoji: '', sort: 1 },
+  { id: 'set38b', label: '38元B时令', emoji: '', sort: 2 },
+  { id: 'set58', label: '58元科会餐', emoji: '', sort: 3 },
+  { id: 'set98', label: '98元轻奢', emoji: '', sort: 4 },
 ];
 
 // price = 白银会员价; listPrice = 原价（结算以 listPrice 为基数再打折）.
+// imageUrl: mini-program local path (also mirrored to https://aftwy007.com/assets/products/ on the server).
 export const DEFAULT_PRODUCTS = [
-  { id: 'a', categoryId: 'a', name: '38元A套餐：三荤三素+两主食', price: 37.24, listPrice: 38, description: '我们的服务目标：为白衣天使提供营养、健康、美味', emoji: '🍕' },
-  { id: 'b', categoryId: 'a', name: '58元套餐：三荤三素+一汤+两主食', price: 56.84, listPrice: 58, description: '我们的服务目标：为白衣天使提供营养、健康、美味', emoji: '🍲' },
-  { id: 'd', categoryId: 'soup', name: '松茸鸡汤', price: 27.44, listPrice: 28, description: '每日现熬例汤，暖胃又营养', emoji: '🥣' },
+  {
+    id: 'a',
+    categoryId: 'a',
+    name: '38元·A招牌套餐',
+    price: 37.24,
+    listPrice: 38,
+    description: '红烧精排骨、酱香鸡翅根、椒盐海捕大虾、番茄木耳炒蛋、爽口莴苣、西芹花生、板栗窝头、东北长粒香大米（图片仅供参考，以实际供餐为准）',
+    emoji: '🍱',
+    imageUrl: '/images/products/set38a-1.jpg',
+  },
+  {
+    id: 'set38b',
+    categoryId: 'set38b',
+    name: '38元·B时令套餐',
+    price: 37.24,
+    listPrice: 38,
+    description: '鸽蛋红烧肉、川香酸菜鱼、椒盐大虾个吃、干煸有机菜花、菜心白玉菇、红油金针菇、红糖开花馒头、长粒香大米饭（图片仅供参考，以实际供餐为准）',
+    emoji: '🍱',
+    imageUrl: '/images/products/set38b-1.jpg',
+  },
+  {
+    id: 'b',
+    categoryId: 'set58',
+    name: '58元·如一科会餐（时令款）',
+    price: 56.84,
+    listPrice: 58,
+    description: '金牌牛肉、盐焗大虾、奥尔良烤鸡翅、芥味秋葵（姜汁松花鸽蛋）、茭瓜木耳煲鸡蛋、白灼西蓝花、冬瓜排骨汤、板栗窝窝头、五常大米（图片仅供参考，以实际供餐为准）',
+    emoji: '🍱',
+    imageUrl: '/images/products/set58-1.jpg',
+  },
+  {
+    id: 'set98',
+    categoryId: 'set98',
+    name: '98元·如一科会餐（轻奢款）',
+    price: 96.04,
+    listPrice: 98,
+    description: '海参个吃、捞汁鲍鱼、椒盐海扑大虾、黑椒牛柳、小白菜粉丝笔管鱼、芥味秋葵、红枣板栗窝头、五常大米（图片仅供参考，以实际供餐为准）',
+    emoji: '🍱',
+    imageUrl: '/images/products/set98-1.jpg',
+  },
+  {
+    id: 'd',
+    categoryId: 'recommend',
+    name: '定制餐示例',
+    price: 0.01,
+    listPrice: 0.01,
+    description: '我们的服务目标是：为客户提供营养、健康、安全、多样的美食和最优质的服务，不断满足客户的个性化需求。',
+    emoji: '🍽',
+    imageUrl: '/images/products/custom-example.jpg',
+  },
 ];
 
 export const DEMO_USER = { id: 'demo-user', nickname: '未授权', phone: '15805320100' };
@@ -85,9 +135,16 @@ export function seedDatabase(db, { demo = false, seedCatalog = demo, issueCoupon
         db.run('INSERT INTO categories (id, label, emoji, sort, created_at) VALUES (:id, :label, :emoji, :sort, :now)', { ...c, now });
       }
       DEFAULT_PRODUCTS.forEach((p, index) => {
-        db.run(`INSERT INTO products (id, category_id, name, price_fen, list_price_fen, description, emoji, available, sort, created_at, updated_at)
-          VALUES (:id, :categoryId, :name, :price, :listPrice, :description, :emoji, 1, :sort, :now, :now)`,
-        { ...p, price: Math.round(p.price * 100), listPrice: Math.round(p.listPrice * 100), sort: index, now });
+        db.run(`INSERT INTO products (id, category_id, name, price_fen, list_price_fen, description, emoji, image_url, available, sort, created_at, updated_at)
+          VALUES (:id, :categoryId, :name, :price, :listPrice, :description, :emoji, :imageUrl, 1, :sort, :now, :now)`,
+        {
+          ...p,
+          price: Math.round(p.price * 100),
+          listPrice: Math.round(p.listPrice * 100),
+          imageUrl: p.imageUrl || '',
+          sort: index,
+          now,
+        });
       });
     }
     if (demo && !db.one('SELECT 1 AS x FROM users WHERE id = :id', { id: DEMO_USER.id })) {

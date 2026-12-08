@@ -21,6 +21,8 @@
 .tiny { font-size: 18rpx; color: #aaa; }
 .banner-wrap { position: relative; margin: 44rpx -36rpx 0; }
 .banner-img { display: block; width: 100%; height: 280rpx; }
+.banner-caption { position: absolute; left: 24rpx; right: 24rpx; bottom: 20rpx; color: #fff; font-size: 24rpx; text-shadow: 0 2rpx 8rpx rgba(0,0,0,.45); }
 .banner-share { position: absolute; left: 50%; bottom: 88rpx; transform: translateX(-50%); margin: 0; padding: 0 48rpx; height: 72rpx; line-height: 72rpx; background: #07c160; color: #fff; border-radius: 36rpx; font-size: 30rpx; font-weight: 700; }
 .banner-share::after { border: none; }
 .banner-link { position: absolute; left: 0; right: 0; bottom: 24rpx; text-align: center; color: #fff; font-size: 24rpx; text-shadow: 0 2rpx 6rpx rgba(0,0,0,.35); }
+.certs-entry { margin-top: 28rpx; }
