@@ -60,7 +60,7 @@ export function registerPublicRoutes(router, { db, config, services, auth, payme
       user: user ? services.presentUser(user) : null,
       authenticated: Boolean(session),
       cart: {},
-      config: { currency: 'CNY', checkoutRequiresRegistration: true, mockPayment: payments.mode === 'mock', payment: payments.mode, auth: auth.publicConfig() },
+      config: { currency: 'CNY', checkoutRequiresRegistration: false, mockPayment: payments.mode === 'mock', payment: payments.mode, auth: auth.publicConfig() },
     };
   });
 

@@ -109,7 +109,7 @@ export function createServices({ db, config }) {
     };
   }
 
-  function createUser({ id = shortId('u_', 12), openid = null, unionid = null, authMode, nickname = '未授权', phone = '' }) {
+  function createUser({ id = shortId('u_', 12), openid = null, unionid = null, authMode, nickname = '微信用户', phone = '' }) {
     db.run(`INSERT INTO users (id, openid, unionid, nickname, phone, auth_mode, created_at)
       VALUES (:id, :openid, :unionid, :nickname, :phone, :authMode, :now)`, { id, openid, unionid, nickname, phone, authMode, now: nowIso() });
     return getUser(id);
@@ -352,9 +352,6 @@ export function createServices({ db, config }) {
     assertStoreOpen();
     const rawItems = Array.isArray(body.items) ? body.items : Object.entries(body.cart || {}).map(([productId, quantity]) => ({ productId, quantity }));
     const customer = body.customer && typeof body.customer === 'object' ? body.customer : {};
-    const phone = validPhone(customer.phone || user.phone);
-    if (!phone) throw httpError(400, 'INVALID_PHONE', '请提供有效的 11 位手机号');
-    const nickname = str(customer.nickname || user.nickname, 30);
     const fulfillment = body.fulfillment === 'pickup' ? 'pickup' : 'delivery';
     const scheduleRaw = str(body.schedule || '尽快送达', 20);
     // Accept legacy "立即取单" from older clients as "尽快送达".
@@ -380,6 +377,10 @@ export function createServices({ db, config }) {
       if (fulfillment === 'delivery' && !address) {
         throw httpError(400, 'ADDRESS_REQUIRED', '配送订单请先选择收货地址');
       }
+      // Delivery contact phone comes from the address; pickup may still use profile/customer phone.
+      const phone = validPhone(address?.phone || customer.phone || user.phone);
+      if (!phone) throw httpError(400, 'INVALID_PHONE', fulfillment === 'delivery' ? '请在收货地址中填写有效手机号' : '请提供有效的 11 位手机号');
+      const nickname = str(address?.name || customer.nickname || user.nickname || '微信用户', 30);
       const { date } = localParts();
       const pickupNo = db.one('SELECT COALESCE(MAX(pickup_no), 0) + 1 AS n FROM orders WHERE business_date = :date', { date }).n;
       const id = `RY${date.replaceAll('-', '')}${randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;

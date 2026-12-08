@@ -1,8 +1,8 @@
 <view class="profile" bindtap="{{loggedOut ? 'goAuth' : 'tapProfile'}}">
   <image class="avatar" src="/images/ui/avatar-default.png" mode="aspectFill" />
-  <view class="profile-main"><view class="name">{{loggedOut ? '未登录' : (user.registered ? user.nickname : '未授权')}}</view><view class="label">{{phoneText}}</view></view>
+  <view class="profile-main"><view class="name">{{loggedOut ? '未登录' : (user.nickname || '微信用户')}}</view><view class="label">{{phoneText}}</view></view>
   <text wx:if="{{loggedOut}}" class="red hint">去登录 ›</text>
-  <text wx:elif="{{user && !user.registered}}" class="red hint">点击注册 ›</text>
+  <text wx:elif="{{user && !user.phone}}" class="red hint">授权手机号 ›</text>
 </view>
 <view wx:if="{{error}}" class="card error" bindtap="load">{{error}}（点击重试）</view>
 <navigator wx:if="{{!loggedOut}}" class="member" url="/pages/member/member">
@@ -45,13 +45,19 @@
   </view>
 </view>
 
-<view wx:if="{{showRegister}}" class="mask" bindtap="skipRegister">
+<view wx:if="{{showProfile}}" class="mask" bindtap="skipProfile">
   <view class="sheet register" catchtap="noop">
     <image class="register-avatar" src="/images/ui/logo.png" mode="aspectFill" />
-    <view class="register-title">欢迎加入如一商务餐</view>
-    <view class="label">注册后可同步订单、积分和优惠券</view>
-    <input class="register-input" type="nickname" placeholder="请输入昵称" maxlength="30" value="{{nickname}}" bindinput="onNickname" bindblur="onNickname" />
-    <button class="btn-red" loading="{{registering}}" bindtap="register">快速注册</button>
-    <view class="skip" bindtap="skipRegister">暂时跳过</view>
+    <view class="register-title">完善微信资料</view>
+    <view class="label">昵称与手机号均通过微信授权获取</view>
+    <input class="register-input" type="nickname" placeholder="点击填写微信昵称" maxlength="30" value="{{nickname}}" bindinput="onNickname" bindblur="onNickname" />
+    <button class="btn-red" loading="{{savingNick}}" bindtap="saveNickname">保存微信昵称</button>
+    <button
+      class="btn-red"
+      style="margin-top: 16rpx;"
+      open-type="getPhoneNumber"
+      bindgetphonenumber="onGetPhoneNumber"
+    >微信授权手机号</button>
+    <view class="skip" bindtap="skipProfile">暂时跳过</view>
   </view>
 </view>

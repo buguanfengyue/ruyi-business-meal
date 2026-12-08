@@ -20,9 +20,6 @@ Page({
     showBag: false,
     showStore: false,
     detail: null,
-    showRegister: false,
-    nickname: '',
-    registering: false,
     isMember: false,
     memberLabel: '',
     hoursText: '',
@@ -193,31 +190,8 @@ Page({
       wx.navigateTo({ url: '/pages/auth/auth' });
       return;
     }
-    const user = getApp().globalData.user;
-    if (!user || !user.registered) {
-      this.setData({ showBag: false, showRegister: true });
-      return;
-    }
-    this.setData({ showBag: false });
+    this.setData({ showBag: false, showRegister: false });
     wx.navigateTo({ url: '/pages/checkout/checkout' });
-  },
-
-  onNickname(e) { this.setData({ nickname: e.detail.value }); },
-  skipRegister() { this.setData({ showRegister: false }); },
-  async register() {
-    const { request } = require('../../utils/request');
-    const nickname = this.data.nickname.trim();
-    if (!nickname) return toast('请输入昵称');
-    this.setData({ registering: true });
-    try {
-      const data = await request('/api/session/register', { method: 'POST', data: { nickname } });
-      getApp().setUser(data.user);
-      this.setData({ showRegister: false, registering: false });
-      wx.navigateTo({ url: '/pages/checkout/checkout' });
-    } catch (error) {
-      this.setData({ registering: false });
-      toast(error.message);
-    }
   },
 
   callStore() { getApp().callStore(); },

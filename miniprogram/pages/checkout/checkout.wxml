@@ -13,8 +13,6 @@
   <view class="card">
     <view class="label">收货地址</view>
     <view class="line" bindtap="chooseAddress"><text class="ellipsis">{{addressText}}</text><text class="label">›</text></view>
-    <view class="label">预留电话</view>
-    <view class="line"><input class="phone" type="number" maxlength="11" value="{{phone}}" bindinput="onPhone" placeholder="请输入手机号" /></view>
     <view class="label">预约时间</view>
     <picker range="{{schedules}}" value="{{scheduleIndex}}" bindchange="onSchedule">
       <view class="line"><text class="bold">{{schedules[scheduleIndex]}}</text><text class="label">›</text></view>

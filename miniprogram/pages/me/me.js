@@ -8,9 +8,9 @@ Page({
     rows: [],
     loggedOut: false,
     error: '',
-    showRegister: false,
+    showProfile: false,
     nickname: '',
-    registering: false,
+    savingNick: false,
     memberName: '会员中心',
     storePhone: getApp().globalData.storePhone,
   },
@@ -68,24 +68,44 @@ Page({
 
   callStore() { getApp().callStore(); },
 
-  tapProfile() { if (!this.data.user?.registered) this.setData({ showRegister: true }); },
+  tapProfile() {
+    if (this.data.loggedOut || !this.data.user) return this.goAuth();
+    this.setData({
+      showProfile: true,
+      nickname: this.data.user.nickname && this.data.user.nickname !== '未授权' ? this.data.user.nickname : '',
+    });
+  },
   onNickname(e) { this.setData({ nickname: e.detail.value }); },
-  skipRegister() { this.setData({ showRegister: false }); },
+  skipProfile() { this.setData({ showProfile: false }); },
   noop() {},
 
-  async register() {
+  async saveNickname() {
     const nickname = this.data.nickname.trim();
-    if (!nickname) return toast('请输入昵称');
-    this.setData({ registering: true });
+    if (!nickname) return toast('请通过微信昵称组件填写');
+    this.setData({ savingNick: true });
     try {
       const data = await request('/api/session/register', { method: 'POST', data: { nickname } });
       getApp().setUser(data.user);
       this.present(data.user);
-      this.setData({ showRegister: false, registering: false });
-      toast('注册成功');
+      this.setData({ savingNick: false });
+      toast('昵称已更新');
     } catch (error) {
-      this.setData({ registering: false });
+      this.setData({ savingNick: false });
       toast(error.message);
+    }
+  },
+
+  async onGetPhoneNumber(event) {
+    const code = event.detail && event.detail.code;
+    if (!code) return toast('未获得微信手机号授权');
+    try {
+      const data = await request('/api/auth/phone', { method: 'POST', data: { code } });
+      getApp().setUser(data.user);
+      this.present(data.user);
+      this.setData({ showProfile: false });
+      toast('手机号已绑定');
+    } catch (error) {
+      toast(error.message || '手机号绑定失败');
     }
   },
 

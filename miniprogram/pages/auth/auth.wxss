@@ -3,4 +3,12 @@
 .legal-line { margin-top: 20rpx; color: #888; font-size: 24rpx; line-height: 1.6; }
 .link { color: #2f88e6; display: inline; }
 .card button { margin-bottom: 18rpx; }
+.nick-input {
+  border: 1rpx solid #eee;
+  border-radius: 10rpx;
+  height: 88rpx;
+  padding: 0 24rpx;
+  margin-bottom: 18rpx;
+  box-sizing: border-box;
+}
 .message { color: #555; text-align: center; padding-top: 8rpx; }

@@ -1,7 +1,7 @@
 const { request } = require('../../utils/request');
 const { money, maskPhone, toast } = require('../../utils/format');
 const { getBootstrap, invalidateBootstrap } = require('../../utils/bootstrap');
-const { isLoggedOutError, goLogin, isMobilePhone } = require('../../utils/auth');
+const { isLoggedOutError, goLogin } = require('../../utils/auth');
 
 const SCHEDULES = ['尽快送达', '11:30', '12:00', '12:30', '17:30', '18:00'];
 
@@ -16,7 +16,6 @@ Page({
     items: [],
     quote: null,
     quoteError: '',
-    phone: '',
     note: '',
     schedules: SCHEDULES,
     scheduleIndex: 0,
@@ -33,8 +32,7 @@ Page({
   },
 
   onLoad() {
-    const user = getApp().globalData.user || {};
-    this.setData({ phone: user.phone || '', empty: cartEmpty() });
+    this.setData({ empty: cartEmpty() });
     getBootstrap()
       .then((data) => this.setData({ store: data.store, storeError: '' }))
       .catch((error) => {
@@ -146,14 +144,13 @@ Page({
   },
 
   onSchedule(e) { this.setData({ scheduleIndex: Number(e.detail.value) }); },
-  onPhone(e) { this.setData({ phone: e.detail.value }); },
   onNote(e) { this.setData({ note: e.detail.value }); },
 
   async submit() {
-    const { quote, phone, submitting, addressId, addresses } = this.data;
+    const { quote, submitting, addressId, addresses } = this.data;
     if (!quote || submitting) return;
-    if (!isMobilePhone(phone)) return toast('请填写有效的 11 位手机号');
-    if (!addressId) {
+    const address = addresses.find((a) => a.id === addressId);
+    if (!addressId || !address) {
       toast(addresses.length ? '请选择收货地址' : '请先添加收货地址');
       if (!addresses.length) this.chooseAddress();
       return;
@@ -167,7 +164,7 @@ Page({
         method: 'POST',
         data: {
           items: this.cartItems(),
-          customer: { phone, nickname: (app.globalData.user || {}).nickname },
+          customer: { phone: address.phone, nickname: address.name || (app.globalData.user || {}).nickname },
           fulfillment: 'delivery',
           schedule: SCHEDULES[this.data.scheduleIndex],
           note: this.data.note,

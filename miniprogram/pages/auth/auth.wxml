@@ -1,7 +1,7 @@
 <view class="page">
   <view class="card intro">
     <view class="brand title">如一商务餐</view>
-    <view class="muted">登录后可同步订单、会员与优惠券。授权手机号后即可享受会员价。</view>
+    <view class="muted">微信登录后自动完成注册。昵称与手机号通过微信授权获取；下单联系电话填写在收货地址中即可。</view>
     <view class="legal-line">
       登录即表示已阅读
       <navigator url="/pages/legal/legal?kind=terms" class="link">《用户协议》</navigator>
@@ -11,15 +11,26 @@
   </view>
   <view class="card">
     <button class="primary" bindtap="login" loading="{{loading}}">{{loggedIn ? '重新登录' : '微信登录'}}</button>
+    <input
+      wx:if="{{loggedIn}}"
+      class="nick-input"
+      type="nickname"
+      placeholder="点击填写微信昵称"
+      maxlength="30"
+      value="{{nickname}}"
+      bindinput="onNickname"
+      bindblur="onNickname"
+    />
+    <button wx:if="{{loggedIn}}" class="primary" loading="{{savingNick}}" bindtap="saveNickname">保存微信昵称</button>
     <button
       wx:if="{{loggedIn}}"
       open-type="getPhoneNumber"
       bindgetphonenumber="onGetPhoneNumber"
-    >授权手机号</button>
+    >授权微信手机号（会员价）</button>
     <view wx:if="{{message}}" class="message">{{message}}</view>
   </view>
   <view wx:if="{{user}}" class="card">
-    <view>昵称：{{user.nickname}}</view>
-    <view>手机号：{{user.phone || '未绑定'}}</view>
+    <view>昵称：{{user.nickname || '微信用户'}}</view>
+    <view>手机号：{{user.phone || '未绑定（下单请在地址中填写）'}}</view>
   </view>
 </view>

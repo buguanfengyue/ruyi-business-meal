@@ -67,6 +67,18 @@ export function createWechatAuth({ config, db, services, logger = console }) {
     return accessTokenCache.value;
   }
 
+  /** Mark the account registered with a WeChat-facing display name when still incomplete. */
+  function ensureWechatProfile(user) {
+    if (!user) return user;
+    const patch = {};
+    if (!user.registered) {
+      patch.registered = 1;
+      const nick = String(user.nickname || '').trim();
+      if (!nick || nick === '未授权') patch.nickname = '微信用户';
+    }
+    return Object.keys(patch).length ? services.updateUser(user.id, patch) : user;
+  }
+
   async function login(code) {
     const loginCode = String(code || '').trim();
     if (!loginCode || loginCode.length > 512) throw httpError(400, 'INVALID_LOGIN_CODE', 'wx.login 返回的 code 无效');
@@ -75,16 +87,22 @@ export function createWechatAuth({ config, db, services, logger = console }) {
       const named = loginCode.match(/^mock:([A-Za-z0-9_-]{1,32})$/);
       const id = named ? `mock_${named[1]}` : 'demo-user';
       const existing = services.getUser(id);
-      if (existing) return issueSession(existing, false);
-      return issueSession(services.createUser({ id, authMode: 'mock', phone: named ? '' : mockPhone }), true);
+      if (existing) return issueSession(ensureWechatProfile(existing), false);
+      return issueSession(
+        ensureWechatProfile(services.createUser({ id, authMode: 'mock', nickname: '微信用户', phone: named ? '' : mockPhone })),
+        true,
+      );
     }
 
     const query = new URLSearchParams({ appid: appId, secret: appSecret, js_code: loginCode, grant_type: 'authorization_code' });
     const payload = await wechatJson(`/sns/jscode2session?${query}`);
     // openid/unionid stay server-side; never returned to clients or logged.
     const existing = db.one('SELECT * FROM users WHERE openid = :openid AND deleted_at IS NULL', { openid: payload.openid });
-    if (existing) return issueSession(existing, false);
-    return issueSession(services.createUser({ openid: payload.openid, unionid: payload.unionid || null, authMode: 'wechat' }), true);
+    if (existing) return issueSession(ensureWechatProfile(existing), false);
+    return issueSession(
+      ensureWechatProfile(services.createUser({ openid: payload.openid, unionid: payload.unionid || null, authMode: 'wechat', nickname: '微信用户' })),
+      true,
+    );
   }
 
   async function bindPhone(token, code) {
@@ -106,7 +124,10 @@ export function createWechatAuth({ config, db, services, logger = console }) {
       phone = normalizePhone(payload.phone_info?.phoneNumber);
       if (!phone) throw httpError(502, 'WECHAT_PHONE_MISSING', '微信未返回有效手机号');
     }
-    return { token, user: services.updateUser(session.user.id, { phone }) };
+    const patch = { phone, registered: 1 };
+    const nick = String(session.user.nickname || '').trim();
+    if (!nick || nick === '未授权') patch.nickname = '微信用户';
+    return { token, user: services.updateUser(session.user.id, patch) };
   }
 
   function logout(token) {

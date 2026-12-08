@@ -108,9 +108,7 @@ try {
   assert.equal(menu.data.count, 3);
   assert.equal(menu.data.qtyMap.a, 2);
   assert.ok(typeof menu.onShareAppMessage().path === 'string');
-  menu.goCheckout(); assert.equal(menu.data.showRegister, true, '未注册用户应弹出注册');
-  menu.onNickname(ev({}, '小程序用户'));
-  await menu.register();
+  menu.goCheckout();
   assert.deepEqual(log.at(-1), ['navigateTo', '/pages/checkout/checkout']);
   menu.callStore(); assert.deepEqual(log.at(-1), ['call', '15805320100']);
 
@@ -158,7 +156,7 @@ try {
 
   const me = page('me');
   await me.load();
-  assert.equal(me.data.user.nickname, '小程序用户');
+  assert.equal(me.data.user.nickname, '微信用户');
   assert.equal(me.data.memberName, '白银会员');
 
   // Logout must stick (ruyiLoggedOut) and clear the cart.
