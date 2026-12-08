@@ -27,7 +27,6 @@ Page({
     showStore: false,
     store: null,
     hoursText: '',
-    company: '青岛如一国餐饮管理有限公司',
   },
 
   async onLoad(query) {

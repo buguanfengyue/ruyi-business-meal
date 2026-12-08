@@ -1,8 +1,8 @@
 <view class="profile" bindtap="{{loggedOut ? 'goAuth' : 'tapProfile'}}">
-  <image class="avatar" src="/images/ui/avatar-default.png" mode="aspectFill" />
+  <image class="avatar" src="{{avatarUrl || '/images/ui/avatar-default.png'}}" mode="aspectFill" />
   <view class="profile-main"><view class="name">{{loggedOut ? '未登录' : (user.nickname || '微信用户')}}</view><view class="label">{{phoneText}}</view></view>
   <text wx:if="{{loggedOut}}" class="red hint">去登录 ›</text>
-  <text wx:elif="{{user && !user.phone}}" class="red hint">授权手机号 ›</text>
+  <text wx:elif="{{user && !user.phone}}" class="red hint">同步微信资料 ›</text>
 </view>
 <view wx:if="{{error}}" class="card error" bindtap="load">{{error}}（点击重试）</view>
 <navigator wx:if="{{!loggedOut}}" class="member" url="/pages/member/member">
@@ -13,7 +13,7 @@
   <text class="member-more">查看详情 ›</text>
 </navigator>
 <view class="list">
-  <view wx:for="{{rows}}" wx:key="title" class="row" data-url="{{item.url}}" data-tab="{{item.tab}}" bindtap="go">
+  <view wx:for="{{rows}}" wx:key="title" class="row" data-url="{{item.url}}" data-tab="{{item.tab}}" data-action="{{item.action}}" bindtap="go">
     <view class="row-left">
       <image class="row-icon" src="{{item.icon}}" mode="aspectFit" />
       <text>{{item.title}}</text>
@@ -39,17 +39,20 @@
 
 <view wx:if="{{showProfile}}" class="mask" bindtap="skipProfile">
   <view class="sheet register" catchtap="noop">
-    <image class="register-avatar" src="/images/ui/logo.png" mode="aspectFill" />
-    <view class="register-title">完善微信资料</view>
-    <view class="label">昵称与手机号均通过微信授权获取</view>
+    <view class="register-title">同步微信基本信息</view>
+    <view class="label">头像、昵称、手机号均需微信弹窗确认后写入</view>
+    <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+      <image class="register-avatar" src="{{avatarUrl || '/images/ui/avatar-default.png'}}" mode="aspectFill" />
+    </button>
+    <view class="label">点击上方选择微信头像</view>
     <input class="register-input" type="nickname" placeholder="点击填写微信昵称" maxlength="30" value="{{nickname}}" bindinput="onNickname" bindblur="onNickname" />
-    <button class="btn-red" loading="{{savingNick}}" bindtap="saveNickname">保存微信昵称</button>
+    <button class="btn-red" loading="{{savingNick}}" bindtap="confirmNickname">确认保存微信昵称</button>
     <button
       class="btn-red"
       style="margin-top: 16rpx;"
       open-type="getPhoneNumber"
       bindgetphonenumber="onGetPhoneNumber"
-    >微信授权手机号</button>
+    >确认授权微信手机号</button>
     <view class="skip" bindtap="skipProfile">暂时跳过</view>
   </view>
 </view>

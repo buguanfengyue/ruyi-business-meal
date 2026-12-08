@@ -11,6 +11,7 @@ Page({
     showProfile: false,
     nickname: '',
     savingNick: false,
+    avatarUrl: wx.getStorageSync('ruyiAvatar') || '',
     memberName: '会员中心',
     storePhone: getApp().globalData.storePhone,
   },
@@ -18,7 +19,7 @@ Page({
   onShow() { this.load(); },
 
   async load() {
-    this.setData({ error: '' });
+    this.setData({ error: '', avatarUrl: wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '' });
     try {
       await ensureLogin();
       const { user } = await request('/api/me');
@@ -47,19 +48,21 @@ Page({
       phoneText: maskPhone(user.phone),
       memberName: (user.member && user.member.name) || '会员中心',
       storePhone: getApp().globalData.storePhone,
+      avatarUrl: wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '',
       rows: [
         { title: '我的积分', value: `${user.points || 0}分`, url: '/pages/points/points', icon: '/images/ui/points.png' },
         { title: '我的订单', value: '', url: '/pages/orders/orders', tab: true, icon: '/images/tab/orders.png' },
         { title: '我的券包', value: user.availableCoupons ? `${user.availableCoupons}张可用` : '', url: '/pages/coupons/coupons', icon: '/images/ui/quan.png' },
         { title: '我的预约', value: '', url: '/pages/bookings/bookings', icon: '/images/ui/location.png' },
         { title: '我的地址', value: '', url: '/pages/addresses/addresses', icon: '/images/ui/location.png' },
-        { title: '微信授权 / 手机号', value: user.phone ? '' : '未绑定', url: '/pages/auth/auth', icon: '/images/ui/phone.png' },
+        { title: '微信基本信息', value: user.phone ? '已授权' : '待同步', url: '', action: 'sync', icon: '/images/ui/phone.png' },
       ],
     });
   },
 
   go(e) {
-    const { url, tab } = e.currentTarget.dataset;
+    const { url, tab, action } = e.currentTarget.dataset;
+    if (action === 'sync') return this.tapProfile();
     if (tab) wx.switchTab({ url });
     else wx.navigateTo({ url });
   },
@@ -70,18 +73,49 @@ Page({
 
   tapProfile() {
     if (this.data.loggedOut || !this.data.user) return this.goAuth();
-    this.setData({
-      showProfile: true,
-      nickname: this.data.user.nickname && this.data.user.nickname !== '未授权' ? this.data.user.nickname : '',
+    wx.showModal({
+      title: '同步微信基本信息',
+      content: '将通过微信授权弹窗获取头像、昵称和手机号，需您逐项确认后才会写入账户。是否继续？',
+      confirmText: '去授权',
+      cancelText: '暂不',
+      success: ({ confirm }) => {
+        if (!confirm) return;
+        this.setData({
+          showProfile: true,
+          nickname: this.data.user.nickname && !['未授权', '微信用户'].includes(this.data.user.nickname)
+            ? this.data.user.nickname
+            : '',
+          avatarUrl: wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '',
+        });
+      },
     });
   },
+
   onNickname(e) { this.setData({ nickname: e.detail.value }); },
   skipProfile() { this.setData({ showProfile: false }); },
   noop() {},
 
-  async saveNickname() {
+  onChooseAvatar(e) {
+    const avatarUrl = e.detail && e.detail.avatarUrl;
+    if (!avatarUrl) return toast('未获得微信头像');
+    wx.setStorageSync('ruyiAvatar', avatarUrl);
+    this.setData({ avatarUrl });
+    toast('头像已更新');
+  },
+
+  async confirmNickname() {
     const nickname = this.data.nickname.trim();
     if (!nickname) return toast('请通过微信昵称组件填写');
+    const ok = await new Promise((resolve) => {
+      wx.showModal({
+        title: '确认微信昵称',
+        content: `将使用微信昵称「${nickname}」作为账户名称，是否确认？`,
+        confirmText: '确认',
+        cancelText: '取消',
+        success: ({ confirm }) => resolve(confirm),
+      });
+    });
+    if (!ok) return;
     this.setData({ savingNick: true });
     try {
       const data = await request('/api/session/register', { method: 'POST', data: { nickname } });
@@ -98,6 +132,16 @@ Page({
   async onGetPhoneNumber(event) {
     const code = event.detail && event.detail.code;
     if (!code) return toast('未获得微信手机号授权');
+    const ok = await new Promise((resolve) => {
+      wx.showModal({
+        title: '确认绑定手机号',
+        content: '已获得微信手机号授权，确认写入账户基本信息？',
+        confirmText: '确认绑定',
+        cancelText: '取消',
+        success: ({ confirm }) => resolve(confirm),
+      });
+    });
+    if (!ok) return;
     try {
       const data = await request('/api/auth/phone', { method: 'POST', data: { code } });
       getApp().setUser(data.user);

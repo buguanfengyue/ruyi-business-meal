@@ -4,26 +4,39 @@ const { toast } = require('../../utils/format');
 Page({
   data: {
     loading: false,
+    savingNick: false,
     message: '',
     user: null,
     loggedIn: false,
     memberText: '普通用户',
+    showSync: false,
+    nickname: '',
+    avatarUrl: '',
   },
 
   onLoad() {
     const app = getApp();
     if (app.globalData.token && app.globalData.user && !wx.getStorageSync('ruyiLoggedOut')) {
       this.present(app.globalData.user, '已登录');
+      if (!this.hasWechatProfile(app.globalData.user)) this.askSyncProfile();
     }
+  },
+
+  hasWechatProfile(user) {
+    const nick = String(user && user.nickname || '').trim();
+    return Boolean(user && user.phone && nick && nick !== '微信用户' && nick !== '未授权');
   },
 
   present(user, message) {
     const member = user && user.member && user.member.name ? user.member.name : '普通用户';
+    const avatarUrl = wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '';
     this.setData({
       loggedIn: true,
       user,
       memberText: member,
       message: message || '',
+      avatarUrl,
+      nickname: this.hasWechatProfile(user) ? (user.nickname || '') : '',
     });
   },
 
@@ -34,22 +47,89 @@ Page({
       this.setData({ loading: false });
       this.present(data.user, '微信快速登录成功');
       toast('登录成功');
+      this.askSyncProfile();
     } catch (error) {
       this.setData({ loading: false, message: error.message || '微信登录失败' });
+    }
+  },
+
+  askSyncProfile() {
+    if (!this.data.loggedIn) return;
+    wx.showModal({
+      title: '同步微信基本信息',
+      content: '将通过微信授权弹窗获取头像、昵称和手机号，需您逐项确认后才会写入账户。是否继续？',
+      confirmText: '去授权',
+      cancelText: '暂不',
+      success: ({ confirm }) => {
+        if (!confirm) {
+          this.setData({ showSync: false, message: '已取消同步，可稍后再次授权' });
+          return;
+        }
+        this.setData({ showSync: true, message: '请在下方完成微信授权确认' });
+      },
+    });
+  },
+
+  onChooseAvatar(e) {
+    const avatarUrl = e.detail && e.detail.avatarUrl;
+    if (!avatarUrl) return toast('未获得微信头像');
+    wx.setStorageSync('ruyiAvatar', avatarUrl);
+    this.setData({ avatarUrl });
+    toast('头像已更新');
+  },
+
+  onNickname(e) { this.setData({ nickname: e.detail.value }); },
+
+  async confirmNickname() {
+    const nickname = String(this.data.nickname || '').trim();
+    if (!nickname) return toast('请先通过微信昵称组件填写');
+    const ok = await new Promise((resolve) => {
+      wx.showModal({
+        title: '确认微信昵称',
+        content: `将使用微信昵称「${nickname}」作为账户名称，是否确认？`,
+        confirmText: '确认',
+        cancelText: '取消',
+        success: ({ confirm }) => resolve(confirm),
+      });
+    });
+    if (!ok) return;
+    this.setData({ savingNick: true, message: '' });
+    try {
+      const data = await request('/api/session/register', { method: 'POST', data: { nickname } });
+      getApp().setUser(data.user);
+      this.setData({ savingNick: false });
+      this.present(data.user, '微信昵称已确认保存');
+      toast('昵称已更新');
+    } catch (error) {
+      this.setData({ savingNick: false, message: error.message || '保存昵称失败' });
     }
   },
 
   async onGetPhoneNumber(event) {
     const code = event.detail && event.detail.code;
     if (!code) {
-      this.setData({ message: '未获得手机号授权，请重试' });
+      this.setData({ message: '未获得手机号授权，请在微信弹窗中确认' });
+      return;
+    }
+    const ok = await new Promise((resolve) => {
+      wx.showModal({
+        title: '确认绑定手机号',
+        content: '已获得微信手机号授权，确认写入账户基本信息？',
+        confirmText: '确认绑定',
+        cancelText: '取消',
+        success: ({ confirm }) => resolve(confirm),
+      });
+    });
+    if (!ok) {
+      this.setData({ message: '已取消绑定手机号' });
       return;
     }
     try {
       const data = await request('/api/auth/phone', { method: 'POST', data: { code } });
       getApp().setUser(data.user);
-      this.present(data.user, '微信手机号绑定成功');
+      this.present(data.user, '微信手机号已确认绑定');
       toast('手机号已绑定');
+      if (this.hasWechatProfile(data.user)) this.setData({ showSync: false });
     } catch (error) {
       this.setData({ message: error.message || '手机号绑定失败' });
     }

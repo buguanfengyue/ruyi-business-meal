@@ -2,7 +2,7 @@
   <view class="card intro">
     <image class="brand-logo" src="/images/ui/logo.png" mode="aspectFit" />
     <view class="brand title">如一商务餐</view>
-    <view class="muted">使用微信快速登录，同步订单、会员与优惠券。</view>
+    <view class="muted">微信快速登录后，账户基本信息需经您确认从微信授权获取。</view>
     <view class="legal-line">
       登录即表示已阅读
       <navigator url="/pages/legal/legal?kind=terms" class="link">《用户协议》</navigator>
@@ -15,19 +15,44 @@
     <button class="primary wx-login" bindtap="login" loading="{{loading}}">
       {{loggedIn ? '重新微信快速登录' : '微信快速登录'}}
     </button>
-    <button
-      wx:if="{{loggedIn}}"
-      class="ghost-phone"
-      open-type="getPhoneNumber"
-      bindgetphonenumber="onGetPhoneNumber"
-    >授权微信手机号（会员价）</button>
+    <button wx:if="{{loggedIn}}" class="ghost-phone" bindtap="askSyncProfile">从微信同步基本信息</button>
     <view wx:if="{{message}}" class="message">{{message}}</view>
   </view>
 
+  <view wx:if="{{showSync}}" class="card sync">
+    <view class="section-title">确认授权微信资料</view>
+    <view class="muted sync-tip">以下信息均由微信授权弹窗确认后写入，不会静默读取。</view>
+    <view class="avatar-row">
+      <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+        <image class="avatar" src="{{avatarUrl || '/images/ui/avatar-default.png'}}" mode="aspectFill" />
+      </button>
+      <text class="label">点击选择微信头像</text>
+    </view>
+    <input
+      class="nick-input"
+      type="nickname"
+      placeholder="点击填写微信昵称（将弹出确认）"
+      maxlength="30"
+      value="{{nickname}}"
+      bindinput="onNickname"
+      bindblur="onNickname"
+      bindconfirm="onNickname"
+    />
+    <button class="primary" loading="{{savingNick}}" bindtap="confirmNickname">确认保存微信昵称</button>
+    <button
+      class="ghost-phone"
+      open-type="getPhoneNumber"
+      bindgetphonenumber="onGetPhoneNumber"
+    >确认授权微信手机号</button>
+  </view>
+
   <view wx:if="{{user}}" class="card basics">
-    <view class="section-title">基本信息</view>
-    <view class="row"><text class="label">昵称</text><text class="value">{{user.nickname || '微信用户'}}</text></view>
-    <view class="row"><text class="label">手机号</text><text class="value">{{user.phone || '未绑定'}}</text></view>
+    <view class="section-title">账户基本信息</view>
+    <view class="row"><text class="label">头像</text>
+      <image class="avatar-sm" src="{{avatarUrl || '/images/ui/avatar-default.png'}}" mode="aspectFill" />
+    </view>
+    <view class="row"><text class="label">昵称</text><text class="value">{{user.nickname || '未授权'}}</text></view>
+    <view class="row"><text class="label">手机号</text><text class="value">{{user.phone || '未授权'}}</text></view>
     <view class="row"><text class="label">会员</text><text class="value">{{memberText}}</text></view>
     <view class="row"><text class="label">可用券</text><text class="value">{{user.availableCoupons || 0}} 张</text></view>
     <button class="done" bindtap="goHome">进入小程序</button>

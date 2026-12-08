@@ -1,17 +1,4 @@
 .info { padding: 32rpx 36rpx 64rpx; }
-.profile-card {
-  display: flex;
-  align-items: center;
-  gap: 24rpx;
-  background: #fff;
-  border-radius: 20rpx;
-  padding: 28rpx;
-  box-shadow: 0 6rpx 18rpx rgba(0,0,0,.06);
-}
-.cover { width: 112rpx; height: 112rpx; border-radius: 24rpx; background: #f5f5f5; flex-shrink: 0; }
-.profile-main { flex: 1; min-width: 0; }
-.title { font-size: 36rpx; font-weight: 700; text-align: left; margin: 0; }
-.company { margin-top: 8rpx; color: #888; font-size: 24rpx; line-height: 1.5; }
 .card {
   margin-top: 24rpx;
   background: #fff;
@@ -19,6 +6,7 @@
   padding: 28rpx;
   box-shadow: 0 6rpx 18rpx rgba(0,0,0,.06);
 }
+.card:first-child { margin-top: 0; }
 .section-title { font-size: 30rpx; font-weight: 700; margin-bottom: 16rpx; }
 .basics .row {
   display: flex;
@@ -37,5 +25,6 @@
 .info-img { width: 360rpx; height: 360rpx; margin: 12rpx auto 0; display: block; }
 .info-img.wide { width: 100%; height: auto; margin: 40rpx auto 12rpx; }
 .icon { font-size: 160rpx; color: #222; text-align: center; margin-top: 80rpx; }
+.title { font-size: 36rpx; font-weight: 700; text-align: center; margin-top: 24rpx; }
 .text { color: #888; line-height: 1.7; font-size: 28rpx; text-align: center; margin-top: 16rpx; }
 .hint { margin-top: 20rpx; color: #07c160; font-size: 26rpx; text-align: center; }
