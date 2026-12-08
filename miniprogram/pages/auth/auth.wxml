@@ -39,6 +39,9 @@
       bindconfirm="onNickname"
     />
     <button class="primary" loading="{{savingNick}}" bindtap="confirmNickname">确认保存微信昵称</button>
+    <view class="muted sync-tip">
+      隐私授权：{{privacyContractName || '后台尚未填写《用户隐私保护指引》'}} · {{privacyNeedAuth ? '本次尚未同意' : '无需重复同意'}}
+    </view>
     <button
       class="ghost-phone"
       open-type="getPhoneNumber"
@@ -57,4 +60,11 @@
     <view class="row"><text class="label">可用券</text><text class="value">{{user.availableCoupons || 0}} 张</text></view>
     <button class="done" bindtap="goHome">进入小程序</button>
   </view>
+
+  <privacy-popup
+    show="{{privacyShow}}"
+    contractName="{{privacyContractName}}"
+    bind:agree="onPrivacyAgree"
+    bind:disagree="onPrivacyDisagree"
+  />
 </view>

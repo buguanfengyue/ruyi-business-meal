@@ -1,5 +1,7 @@
 const { request, ensureLogin } = require('../../utils/request');
 const { maskPhone, toast } = require('../../utils/format');
+const { currentAvatar, saveAvatar, persistAvatar } = require('../../utils/avatar');
+const { getPrivacySetting, describePhoneFailure } = require('../../utils/wechat-auth');
 
 Page({
   data: {
@@ -14,9 +16,45 @@ Page({
     avatarUrl: wx.getStorageSync('ruyiAvatar') || '',
     memberName: '会员中心',
     storePhone: getApp().globalData.storePhone,
+    privacyShow: false,
+    privacyContractName: '',
   },
 
-  onShow() { this.load(); },
+  onShow() {
+    this.load();
+    this.refreshPrivacySetting();
+  },
+
+  async refreshPrivacySetting() {
+    const setting = await getPrivacySetting();
+    if (!setting) return;
+    this.setData({
+      privacyContractName: setting.contractName,
+      privacyNeedAuth: setting.needAuthorization,
+    });
+  },
+
+  // 由 app.js 的 wx.onNeedPrivacyAuthorization 转交过来。
+  handlePrivacyRequest(resolve) {
+    this._privacyResolve = resolve;
+    this.setData({ privacyShow: true });
+  },
+
+  onPrivacyAgree() {
+    const resolve = this._privacyResolve;
+    this._privacyResolve = null;
+    this.setData({ privacyShow: false, privacyNeedAuth: false });
+    if (resolve) resolve({ buttonId: 'privacy-agree-btn', event: 'agree' });
+    this.refreshPrivacySetting();
+  },
+
+  onPrivacyDisagree() {
+    const resolve = this._privacyResolve;
+    this._privacyResolve = null;
+    this.setData({ privacyShow: false });
+    if (resolve) resolve({ event: 'disagree' });
+    toast('未同意隐私保护指引，无法获取微信手机号');
+  },
 
   async load() {
     this.setData({ error: '', avatarUrl: wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '' });
@@ -95,10 +133,11 @@ Page({
   skipProfile() { this.setData({ showProfile: false }); },
   noop() {},
 
-  onChooseAvatar(e) {
-    const avatarUrl = e.detail && e.detail.avatarUrl;
-    if (!avatarUrl) return toast('未获得微信头像');
-    wx.setStorageSync('ruyiAvatar', avatarUrl);
+  async onChooseAvatar(e) {
+    const tempPath = e.detail && e.detail.avatarUrl;
+    if (!tempPath) return toast('未获得微信头像');
+    const avatarUrl = await persistAvatar(tempPath);
+    saveAvatar(avatarUrl);
     this.setData({ avatarUrl });
     toast('头像已更新');
   },
@@ -130,8 +169,14 @@ Page({
   },
 
   async onGetPhoneNumber(event) {
-    const code = event.detail && event.detail.code;
-    if (!code) return toast('未获得微信手机号授权');
+    const detail = event.detail || {};
+    const code = detail.code;
+    if (!code) {
+      const reason = await describePhoneFailure(detail);
+      wx.showModal({ title: '手机号授权未完成', content: reason, showCancel: false, confirmText: '知道了' });
+      this.refreshPrivacySetting();
+      return;
+    }
     const ok = await new Promise((resolve) => {
       wx.showModal({
         title: '确认绑定手机号',

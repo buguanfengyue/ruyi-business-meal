@@ -56,3 +56,10 @@
     <view class="skip" bindtap="skipProfile">暂时跳过</view>
   </view>
 </view>
+
+<privacy-popup
+  show="{{privacyShow}}"
+  contractName="{{privacyContractName}}"
+  bind:agree="onPrivacyAgree"
+  bind:disagree="onPrivacyDisagree"
+/>

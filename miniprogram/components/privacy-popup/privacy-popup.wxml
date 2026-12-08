@@ -1,0 +1,19 @@
+<view wx:if="{{show}}" class="privacy-mask" catchtap="noop">
+  <view class="privacy-sheet" catchtap="noop">
+    <view class="privacy-title">用户隐私保护提示</view>
+    <view class="privacy-body">
+      为完成微信登录、绑定手机号、展示头像与昵称，我们需要在你同意后处理这些信息。
+      请阅读<text class="privacy-link" bindtap="openContract">{{contractName || '《用户隐私保护指引》'}}</text>，
+      同意后即可继续操作。
+    </view>
+    <view class="privacy-actions">
+      <button class="privacy-btn ghost" bindtap="onDisagree">不同意</button>
+      <button
+        id="privacy-agree-btn"
+        class="privacy-btn primary"
+        open-type="agreePrivacyAuthorization"
+        bindagreeprivacyauthorization="onAgree"
+      >同意并继续</button>
+    </view>
+  </view>
+</view>

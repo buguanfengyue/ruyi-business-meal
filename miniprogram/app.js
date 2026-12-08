@@ -20,6 +20,27 @@ App({
     this.globalData.user = wx.getStorageSync('ruyiUser') || null;
     this.globalData.cart = wx.getStorageSync('ruyiCart') || {};
     wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
+    this.setupPrivacy();
+  },
+
+  /**
+   * 微信要求：getPhoneNumber 等隐私接口必须先取得用户对《用户隐私保护指引》的同意。
+   * 不注册这个回调时，接口会直接以 errno 112 失败，而且不会弹任何窗。
+   * 这里把授权请求转给当前页面，由页面上的 privacy-popup 组件承接用户操作。
+   */
+  setupPrivacy() {
+    if (typeof wx.onNeedPrivacyAuthorization !== 'function') return;
+    wx.onNeedPrivacyAuthorization((resolve) => {
+      const pages = getCurrentPages();
+      const page = pages[pages.length - 1];
+      if (page && typeof page.handlePrivacyRequest === 'function') {
+        page.handlePrivacyRequest(resolve);
+        return;
+      }
+      // 没有页面能承接时按拒绝处理，避免原生接口一直挂起。
+      resolve({ event: 'disagree' });
+      wx.showToast({ title: '请在授权页完成隐私授权', icon: 'none' });
+    });
   },
 
   onShow(options) {
