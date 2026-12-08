@@ -85,7 +85,7 @@ function page(name) {
 loadCjs(path.join(root, 'app.js'));
 app.onLaunch({ query: {} });
 app.globalData.apiBase = apiBase;
-for (const p of ['home', 'menu', 'checkout', 'orders', 'order-detail', 'me', 'coupons', 'addresses', 'info', 'auth', 'member', 'invite', 'points', 'bookings']) {
+for (const p of ['home', 'menu', 'checkout', 'orders', 'mall', 'order-detail', 'order-history', 'me', 'coupons', 'addresses', 'info', 'auth', 'member', 'invite', 'points', 'bookings']) {
   current = p;
   loadCjs(path.join(root, 'pages', p, `${p}.js`));
 }
@@ -240,20 +240,21 @@ try {
   await inviteAgain.onShow();
   assert.equal(inviteAgain.data.data.invited.length, 1);
   assert.ok(inviteAgain.onShareAppMessage().path.includes('inviter='));
-  const bookings = page('bookings');
-  await bookings.onShow();
-  // 非当天订单才进「我的预定」；冒烟下单日期为当天，故为空。
-  assert.equal(bookings.data.orders.length, 0);
   const ordersPage = page('orders');
   await ordersPage.load();
+  assert.deepEqual(ordersPage.data.modules.map((m) => m.label), ['我的订单', '商城', '优惠券']);
   assert.equal(ordersPage.data.scopes[0].label, '今日订单');
-  assert.equal(ordersPage.data.tabs[0].label, '全部');
-  assert.equal(ordersPage.data.tabs[1].label, '待支付');
+  assert.equal(ordersPage.data.scopes[1].label, '预订单');
   ordersPage.pickScope(ev({ index: 0 }));
   assert.ok(ordersPage.data.filtered.every((o) => o.isToday));
-  ordersPage.pickScope(ev({ index: 2 }));
-  ordersPage.pickTab(ev({ index: 0 }));
-  assert.equal(ordersPage.data.showReorder, true);
+  ordersPage.pickScope(ev({ index: 1 }));
+  assert.ok(ordersPage.data.filtered.every((o) => !o.isToday && !o.closed));
+  const history = page('order-history');
+  await history.onShow();
+  assert.ok(Array.isArray(history.data.orders));
+  const mall = page('mall');
+  await mall.onShow();
+  assert.equal(mall.data.moduleActive, 'mall');
 
   console.log('Mini-program page logic smoke test passed');
 } finally {

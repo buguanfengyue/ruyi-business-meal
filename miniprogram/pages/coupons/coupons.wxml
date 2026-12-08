@@ -1,3 +1,13 @@
+<view class="modules">
+  <view
+    wx:for="{{modules}}"
+    wx:key="id"
+    class="module {{moduleActive === item.id ? 'active' : ''}}"
+    data-id="{{item.id}}"
+    bindtap="pickModule"
+  >{{item.label}}</view>
+</view>
+
 <view wx:if="{{needLogin}}" class="empty">
   <view>登录后查看优惠券</view>
   <button class="btn-red" bindtap="goAuth">去登录</button>

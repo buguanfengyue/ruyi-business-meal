@@ -1,0 +1,40 @@
+<view class="modules">
+  <view
+    wx:for="{{modules}}"
+    wx:key="id"
+    class="module {{moduleActive === item.id ? 'active' : ''}}"
+    data-id="{{item.id}}"
+    bindtap="pickModule"
+  >{{item.label}}</view>
+</view>
+
+<view class="page-pad">
+  <view class="hero card">
+    <view class="bold title">如一商城</view>
+    <view class="muted">后续可上架周边与其他货品，当前可先选购商务套餐。</view>
+  </view>
+
+  <view class="section-title">商务套餐</view>
+  <view wx:if="{{loading}}" class="empty">加载中…</view>
+  <view wx:elif="{{error}}" class="empty" bindtap="load">{{error}}（点击重试）</view>
+  <view wx:elif="{{products.length}}" class="goods">
+    <view wx:for="{{products}}" wx:key="id" class="card good" data-id="{{item.id}}" bindtap="openMenu">
+      <image class="cover" src="{{item.cover}}" mode="aspectFill" />
+      <view class="meta">
+        <view class="name">{{item.name}}</view>
+        <view class="desc">{{item.description}}</view>
+        <view class="price">¥{{item.priceText}}</view>
+      </view>
+    </view>
+  </view>
+  <view wx:else class="empty">
+    <view>商城货品筹备中</view>
+    <button class="btn-red" bindtap="openMenu">去点商务餐</button>
+  </view>
+
+  <view class="section-title">其他货品</view>
+  <view class="card coming">
+    <view class="bold">即将上架</view>
+    <view class="muted">周边礼盒、加菜单品等将在此展示，敬请期待。</view>
+  </view>
+</view>

@@ -1,4 +1,28 @@
 page { background: #fff; padding-bottom: 180rpx; }
+.modules {
+  display: flex;
+  background: #fff;
+  height: 92rpx;
+  border-bottom: 1rpx solid #eee;
+}
+.module {
+  flex: 1;
+  text-align: center;
+  line-height: 92rpx;
+  font-size: 28rpx;
+  color: #666;
+  position: relative;
+}
+.module.active { font-weight: 700; color: #222; }
+.module.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 28%;
+  right: 28%;
+  height: 4rpx;
+  background: #d91e26;
+}
 .seg { display: flex; margin: 20rpx; border: 4rpx solid #d91e26; border-radius: 16rpx; background: #d91e26; overflow: hidden; }
 .seg view { flex: 1; text-align: center; height: 72rpx; line-height: 72rpx; color: #fff; font-size: 30rpx; border-radius: 12rpx; }
 .seg view.on { background: #fff; color: #d91e26; }

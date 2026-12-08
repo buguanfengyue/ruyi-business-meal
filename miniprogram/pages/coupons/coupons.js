@@ -1,11 +1,14 @@
 const { request } = require('../../utils/request');
 const { money, formatDateTime, toast } = require('../../utils/format');
 const { isLoggedOutError, goLogin } = require('../../utils/auth');
+const { ORDER_MODULES, goModule } = require('../../utils/modules');
 
 const TABS = [{ id: 'available', label: '可使用' }, { id: 'used', label: '已使用' }, { id: 'unavailable', label: '不可用' }, { id: 'gifted', label: '已赠送' }];
 
 Page({
   data: {
+    modules: ORDER_MODULES,
+    moduleActive: 'coupons',
     tabs: TABS,
     tab: 'available',
     all: [],
@@ -53,6 +56,12 @@ Page({
   },
 
   goAuth() { goLogin(); },
+
+  pickModule(e) {
+    const id = e.currentTarget.dataset.id;
+    if (id === 'coupons') return;
+    goModule(id);
+  },
 
   filter() { this.setData({ list: this.data.all.filter((c) => c.status === this.data.tab) }); },
   pickTab(e) { this.setData({ tab: e.currentTarget.dataset.id }); this.filter(); },

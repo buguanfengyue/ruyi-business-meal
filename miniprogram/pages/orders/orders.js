@@ -1,30 +1,24 @@
 const { request, ensureLogin } = require('../../utils/request');
 const { money, formatTime, isToday, toast } = require('../../utils/format');
 const { isLoggedOutError, goLogin } = require('../../utils/auth');
+const { ORDER_MODULES, goModule } = require('../../utils/modules');
+
+const CLOSED = new Set(['completed', 'cancelled']);
 
 Page({
   data: {
+    modules: ORDER_MODULES,
+    moduleActive: 'orders',
     scopes: [
       { id: 'today', label: '今日订单' },
       { id: 'booking', label: '预订单' },
-      { id: 'all', label: '全部' },
     ],
     scopeActive: 0,
-    tabs: [
-      { id: 'all', label: '全部' },
-      { id: 'pending_payment', label: '待支付' },
-      { id: 'paid', label: '待接单' },
-      { id: 'preparing', label: '备餐中' },
-      { id: 'completed', label: '已完成' },
-      { id: 'cancelled', label: '已取消' },
-    ],
-    active: 0,
     orders: [],
     filtered: [],
     loading: true,
     error: '',
     needLogin: false,
-    showReorder: false,
     emptyText: '今天还没有订单',
   },
 
@@ -42,6 +36,7 @@ Page({
         totalText: money(o.totals.total),
         timeText: formatTime(o.createdAt),
         isToday: isToday(o.createdAt),
+        closed: CLOSED.has(o.status),
       }));
       this.setData({ orders, loading: false, error: '', needLogin: false });
       this.applyFilter();
@@ -58,33 +53,27 @@ Page({
 
   applyFilter() {
     const scope = this.data.scopes[this.data.scopeActive];
-    const tab = this.data.tabs[this.data.active];
     let list = this.data.orders;
+    // 今日订单：当天；预订单：非当天且未完结（历史进「我的」）
+    if (scope.id === 'today') {
+      list = list.filter((o) => o.isToday);
+    } else {
+      list = list.filter((o) => !o.isToday && !o.closed);
+    }
+    this.setData({
+      filtered: list,
+      emptyText: scope.id === 'today' ? '今天还没有订单' : '暂无预订单',
+    });
+  },
 
-    if (scope.id === 'today') list = list.filter((o) => o.isToday);
-    else if (scope.id === 'booking') list = list.filter((o) => !o.isToday);
-
-    if (tab.id !== 'all') list = list.filter((o) => o.status === tab.id);
-
-    let emptyText = '暂无订单';
-    if (scope.id === 'today') emptyText = '今天还没有订单';
-    else if (scope.id === 'booking') emptyText = '暂无预订单';
-    else emptyText = '您当前还没有订单';
-    if (tab.id !== 'all' && !list.length) emptyText = `暂无「${tab.label}」订单`;
-
-    // 「全部」日期范围 + 状态「全部」时展示再来一单
-    const showReorder = scope.id === 'all' && tab.id === 'all';
-
-    this.setData({ filtered: list, emptyText, showReorder });
+  pickModule(e) {
+    const id = e.currentTarget.dataset.id;
+    if (id === 'orders') return;
+    goModule(id);
   },
 
   pickScope(e) {
-    this.setData({ scopeActive: Number(e.currentTarget.dataset.index), active: 0 });
-    this.applyFilter();
-  },
-
-  pickTab(e) {
-    this.setData({ active: Number(e.currentTarget.dataset.index) });
+    this.setData({ scopeActive: Number(e.currentTarget.dataset.index) });
     this.applyFilter();
   },
 

@@ -1,27 +1,25 @@
+<view class="modules">
+  <view
+    wx:for="{{modules}}"
+    wx:key="id"
+    class="module {{moduleActive === item.id ? 'active' : ''}}"
+    data-id="{{item.id}}"
+    bindtap="pickModule"
+  >{{item.label}}</view>
+</view>
+
 <view wx:if="{{needLogin}}" class="empty">
   <view>登录后查看订单</view>
   <button class="btn-red" bindtap="goAuth">去登录</button>
 </view>
 <block wx:else>
-  <!-- 我的订单内：今日 / 预定 / 全部日期 -->
-  <view class="tabs scope-tabs">
+  <view class="tabs">
     <view
       wx:for="{{scopes}}"
       wx:key="id"
       class="tab {{scopeActive === index ? 'active' : ''}}"
       data-index="{{index}}"
       bindtap="pickScope"
-    >{{item.label}}</view>
-  </view>
-
-  <!-- 原来的状态导航栏样式 -->
-  <view class="tabs status-tabs">
-    <view
-      wx:for="{{tabs}}"
-      wx:key="id"
-      class="tab {{active === index ? 'active' : ''}}"
-      data-index="{{index}}"
-      bindtap="pickTab"
     >{{item.label}}</view>
   </view>
 
@@ -32,13 +30,14 @@
   </view>
   <view wx:elif="{{filtered.length}}" class="list">
     <view wx:for="{{filtered}}" wx:key="id" class="card order" data-id="{{item.id}}" bindtap="open">
-      <view class="head"><text class="bold">如一商务餐</text><text class="status-{{item.status}}">{{item.statusText}}</text></view>
+      <view class="badge status-{{item.status}}">{{item.statusText}}</view>
+      <view class="head"><text class="bold">如一商务餐</text></view>
       <view class="summary">{{item.summary}}</view>
       <view class="foot">
-        <text>{{item.timeText}}{{item.isToday ? '' : ' · 预定'}}</text>
+        <text>{{item.timeText}}</text>
         <text>共{{item.count}}件 实付<text class="bold big">¥{{item.totalText}}</text></text>
       </view>
-      <view wx:if="{{showReorder}}" class="actions">
+      <view wx:if="{{item.status === 'completed'}}" class="actions">
         <button class="again" size="mini" data-id="{{item.id}}" catchtap="reorder">再来一单</button>
       </view>
     </view>

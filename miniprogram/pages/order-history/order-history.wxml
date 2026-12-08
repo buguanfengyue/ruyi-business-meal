@@ -1,0 +1,28 @@
+<view wx:if="{{needLogin}}" class="empty">
+  <view>登录后查看历史订单</view>
+  <button class="btn-red" bindtap="goAuth">去登录</button>
+</view>
+<view wx:elif="{{loading}}" class="empty">加载中…</view>
+<view wx:elif="{{error}}" class="empty">
+  <view>{{error}}</view>
+  <button class="btn-red" bindtap="load">点击重试</button>
+</view>
+<view wx:elif="{{orders.length}}" class="list">
+  <view wx:for="{{orders}}" wx:key="id" class="card order" data-id="{{item.id}}" bindtap="open">
+    <view class="badge status-{{item.status}}">{{item.statusText}}</view>
+    <view class="head"><text class="bold">如一商务餐</text></view>
+    <view class="summary">{{item.summary}}</view>
+    <view class="foot">
+      <text>{{item.timeText}}</text>
+      <text>实付 ¥{{item.totalText}}</text>
+    </view>
+    <view wx:if="{{item.status === 'completed'}}" class="actions">
+      <button class="again" size="mini" data-id="{{item.id}}" catchtap="reorder">再来一单</button>
+    </view>
+  </view>
+</view>
+<view wx:else class="empty">
+  <image class="empty-img" src="/images/empty/orders.png" mode="aspectFit" />
+  <view>暂无历史订单</view>
+  <button class="btn-red" bindtap="goMenu">去点单</button>
+</view>
