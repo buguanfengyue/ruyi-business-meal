@@ -4,10 +4,19 @@ const { isLoggedOutError, goLogin } = require('../../utils/auth');
 
 Page({
   data: {
-    tabs: [
-      { id: 'today', label: '我的订单' },
+    scopes: [
+      { id: 'today', label: '今日订单' },
       { id: 'booking', label: '预订单' },
       { id: 'all', label: '全部' },
+    ],
+    scopeActive: 0,
+    tabs: [
+      { id: 'all', label: '全部' },
+      { id: 'pending_payment', label: '待支付' },
+      { id: 'paid', label: '待接单' },
+      { id: 'preparing', label: '备餐中' },
+      { id: 'completed', label: '已完成' },
+      { id: 'cancelled', label: '已取消' },
     ],
     active: 0,
     orders: [],
@@ -48,21 +57,30 @@ Page({
   goAuth() { goLogin(); },
 
   applyFilter() {
+    const scope = this.data.scopes[this.data.scopeActive];
     const tab = this.data.tabs[this.data.active];
-    let filtered = this.data.orders;
+    let list = this.data.orders;
+
+    if (scope.id === 'today') list = list.filter((o) => o.isToday);
+    else if (scope.id === 'booking') list = list.filter((o) => !o.isToday);
+
+    if (tab.id !== 'all') list = list.filter((o) => o.status === tab.id);
+
     let emptyText = '暂无订单';
-    let showReorder = false;
-    if (tab.id === 'today') {
-      filtered = this.data.orders.filter((o) => o.isToday);
-      emptyText = '今天还没有订单';
-    } else if (tab.id === 'booking') {
-      filtered = this.data.orders.filter((o) => !o.isToday);
-      emptyText = '暂无预订单（非当日订单会出现在这里）';
-    } else {
-      showReorder = true;
-      emptyText = '您当前还没有订单';
-    }
-    this.setData({ filtered, emptyText, showReorder });
+    if (scope.id === 'today') emptyText = '今天还没有订单';
+    else if (scope.id === 'booking') emptyText = '暂无预订单';
+    else emptyText = '您当前还没有订单';
+    if (tab.id !== 'all' && !list.length) emptyText = `暂无「${tab.label}」订单`;
+
+    // 「全部」日期范围 + 状态「全部」时展示再来一单
+    const showReorder = scope.id === 'all' && tab.id === 'all';
+
+    this.setData({ filtered: list, emptyText, showReorder });
+  },
+
+  pickScope(e) {
+    this.setData({ scopeActive: Number(e.currentTarget.dataset.index), active: 0 });
+    this.applyFilter();
   },
 
   pickTab(e) {
@@ -83,7 +101,4 @@ Page({
   },
 
   goMenu() { wx.navigateTo({ url: '/pages/menu/menu' }); },
-  goMall() { wx.navigateTo({ url: '/pages/menu/menu' }); },
-  goCoupons() { wx.navigateTo({ url: '/pages/coupons/coupons' }); },
-  goBookings() { wx.navigateTo({ url: '/pages/bookings/bookings' }); },
 });

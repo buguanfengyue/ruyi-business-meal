@@ -3,27 +3,26 @@
   <button class="btn-red" bindtap="goAuth">去登录</button>
 </view>
 <block wx:else>
-  <view class="shortcuts">
-    <view class="shortcut" bindtap="goMenu">
-      <text class="shortcut-title">点单</text>
-      <text class="shortcut-sub">去点餐</text>
-    </view>
-    <view class="shortcut" bindtap="goMall">
-      <text class="shortcut-title">商城</text>
-      <text class="shortcut-sub">套餐选购</text>
-    </view>
-    <view class="shortcut" bindtap="goCoupons">
-      <text class="shortcut-title">优惠券</text>
-      <text class="shortcut-sub">券包</text>
-    </view>
-    <view class="shortcut" bindtap="goBookings">
-      <text class="shortcut-title">我的预定</text>
-      <text class="shortcut-sub">非当日</text>
-    </view>
+  <!-- 我的订单内：今日 / 预定 / 全部日期 -->
+  <view class="tabs scope-tabs">
+    <view
+      wx:for="{{scopes}}"
+      wx:key="id"
+      class="tab {{scopeActive === index ? 'active' : ''}}"
+      data-index="{{index}}"
+      bindtap="pickScope"
+    >{{item.label}}</view>
   </view>
 
-  <view class="tabs">
-    <view wx:for="{{tabs}}" wx:key="id" class="tab {{active === index ? 'active' : ''}}" data-index="{{index}}" bindtap="pickTab">{{item.label}}</view>
+  <!-- 原来的状态导航栏样式 -->
+  <view class="tabs status-tabs">
+    <view
+      wx:for="{{tabs}}"
+      wx:key="id"
+      class="tab {{active === index ? 'active' : ''}}"
+      data-index="{{index}}"
+      bindtap="pickTab"
+    >{{item.label}}</view>
   </view>
 
   <view wx:if="{{loading}}" class="empty">加载中…</view>

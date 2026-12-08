@@ -246,9 +246,13 @@ try {
   assert.equal(bookings.data.orders.length, 0);
   const ordersPage = page('orders');
   await ordersPage.load();
-  assert.equal(ordersPage.data.tabs[0].label, '我的订单');
-  assert.ok(ordersPage.data.orders.every((o) => o.isToday));
-  ordersPage.pickTab(ev({ index: 2 }));
+  assert.equal(ordersPage.data.scopes[0].label, '今日订单');
+  assert.equal(ordersPage.data.tabs[0].label, '全部');
+  assert.equal(ordersPage.data.tabs[1].label, '待支付');
+  ordersPage.pickScope(ev({ index: 0 }));
+  assert.ok(ordersPage.data.filtered.every((o) => o.isToday));
+  ordersPage.pickScope(ev({ index: 2 }));
+  ordersPage.pickTab(ev({ index: 0 }));
   assert.equal(ordersPage.data.showReorder, true);
 
   console.log('Mini-program page logic smoke test passed');

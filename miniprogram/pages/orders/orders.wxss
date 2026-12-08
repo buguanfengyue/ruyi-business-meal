@@ -1,22 +1,27 @@
-.shortcuts {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12rpx;
-  padding: 20rpx 24rpx 8rpx;
-  background: #fff;
-}
-.shortcut {
-  background: #f7f7f7;
-  border-radius: 12rpx;
-  padding: 18rpx 8rpx;
+.tabs { display: flex; background: #fff; height: 92rpx; border-bottom: 1rpx solid #eee; overflow-x: auto; }
+.scope-tabs { border-bottom: none; }
+.status-tabs { border-top: 1rpx solid #f3f3f3; }
+.tab {
+  flex: 1;
+  min-width: 110rpx;
   text-align: center;
+  line-height: 92rpx;
+  font-size: 26rpx;
+  position: relative;
+  white-space: nowrap;
+  padding: 0 8rpx;
+  color: #666;
 }
-.shortcut-title { display: block; font-size: 26rpx; font-weight: 700; color: #222; }
-.shortcut-sub { display: block; margin-top: 6rpx; font-size: 20rpx; color: #999; }
-.tabs { display: flex; background: #fff; height: 92rpx; border-bottom: 1rpx solid #eee; }
-.tab { flex: 1; text-align: center; line-height: 92rpx; font-size: 28rpx; position: relative; }
-.tab.active { font-weight: 700; }
-.tab.active::after { content: ''; position: absolute; bottom: 0; left: 28%; right: 28%; height: 4rpx; background: #d91e26; }
+.tab.active { font-weight: 700; color: #222; }
+.tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 24%;
+  right: 24%;
+  height: 4rpx;
+  background: #d91e26;
+}
 .list { padding: 20rpx 24rpx; }
 .order { display: flex; flex-direction: column; gap: 16rpx; }
 .head, .foot { display: flex; justify-content: space-between; align-items: baseline; }
