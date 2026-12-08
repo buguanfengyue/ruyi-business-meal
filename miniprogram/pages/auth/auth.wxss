@@ -1,14 +1,30 @@
-.intro { min-height: 170rpx; }
-.title { font-size: 42rpx; margin-bottom: 20rpx; }
+.intro { text-align: center; min-height: 170rpx; }
+.brand-logo { width: 120rpx; height: 120rpx; margin: 8rpx auto 16rpx; display: block; }
+.title { font-size: 42rpx; margin-bottom: 16rpx; }
+.muted { color: #888; font-size: 26rpx; line-height: 1.6; }
 .legal-line { margin-top: 20rpx; color: #888; font-size: 24rpx; line-height: 1.6; }
 .link { color: #2f88e6; display: inline; }
 .card button { margin-bottom: 18rpx; }
-.nick-input {
-  border: 1rpx solid #eee;
-  border-radius: 10rpx;
-  height: 88rpx;
-  padding: 0 24rpx;
-  margin-bottom: 18rpx;
-  box-sizing: border-box;
+.wx-login { background: #07c160 !important; color: #fff !important; }
+.ghost-phone {
+  background: #fff !important;
+  color: #07c160 !important;
+  border: 1rpx solid #07c160;
 }
 .message { color: #555; text-align: center; padding-top: 8rpx; }
+.basics .section-title { font-size: 30rpx; font-weight: 700; margin-bottom: 8rpx; }
+.basics .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #f2f2f2;
+  font-size: 28rpx;
+}
+.basics .label { color: #888; }
+.basics .value { color: #222; text-align: right; }
+.done {
+  margin-top: 24rpx;
+  background: #d91e26 !important;
+  color: #fff !important;
+}

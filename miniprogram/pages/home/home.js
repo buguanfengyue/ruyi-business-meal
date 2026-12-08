@@ -8,7 +8,8 @@ Page({
     error: '',
     user: getApp().globalData.user || null,
     store: null,
-    phoneText: '未绑定手机号',
+    accountName: '未登录',
+    phoneText: '点击微信快速登录',
   },
 
   onShow() { this.load(); },
@@ -29,13 +30,15 @@ Page({
     try {
       const data = await getBootstrap({ force: Boolean(force), allowGuest: true });
       const loggedOut = Boolean(wx.getStorageSync('ruyiLoggedOut'));
+      const user = loggedOut ? null : data.user;
       this.setData({
         loading: false,
-        user: loggedOut ? null : data.user,
+        user,
         store: data.store,
+        accountName: user ? (user.nickname || '微信用户') : '未登录',
         phoneText: loggedOut
-          ? '未登录'
-          : (data.user && data.user.phone ? maskPhone(data.user.phone) : '未绑定手机号'),
+          ? '点击微信快速登录'
+          : (user && user.phone ? maskPhone(user.phone) : '已登录 · 可完善手机号'),
       });
     } catch (error) {
       this.setData({ loading: false, error: error.message || '网络异常，请重试' });
@@ -43,7 +46,13 @@ Page({
   },
 
   goMenu() { wx.navigateTo({ url: '/pages/menu/menu' }); },
-  goMe() { wx.switchTab({ url: '/pages/me/me' }); },
+  goAccount() {
+    if (!this.data.user || wx.getStorageSync('ruyiLoggedOut')) {
+      wx.navigateTo({ url: '/pages/auth/auth' });
+      return;
+    }
+    wx.switchTab({ url: '/pages/me/me' });
+  },
   goInfo(e) { wx.navigateTo({ url: `/pages/info/info?kind=${e.currentTarget.dataset.kind}` }); },
   goPage(e) { wx.navigateTo({ url: e.currentTarget.dataset.url }); },
   goInvitePage() { wx.navigateTo({ url: '/pages/invite/invite' }); },

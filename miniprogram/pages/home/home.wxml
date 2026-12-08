@@ -3,9 +3,9 @@
     <image class="hero-logo" src="/images/ui/logo.png" mode="aspectFit" />
     <view class="hero-copy"><text class="hero-name">如一</text><text class="hero-sub">商务餐</text></view>
   </view>
-  <view class="account" bindtap="goMe">
+  <view class="account" bindtap="goAccount">
     <image class="avatar" src="/images/ui/avatar-default.png" mode="aspectFill" />
-    <view class="account-main"><view class="bold">{{user.registered ? user.nickname : (user ? '未授权' : '未登录')}}</view><view>{{phoneText}}</view></view>
+    <view class="account-main"><view class="bold">{{accountName}}</view><view>{{phoneText}}</view></view>
     <view class="metric"><view class="bold">{{user.availableCoupons || 0}}</view><view>可用券</view></view>
   </view>
 </view>
@@ -15,8 +15,9 @@
   <view class="delivery" bindtap="goMenu"><view class="delivery-title">外卖订餐</view><view class="muted">点餐配送</view></view>
   <view class="grid">
     <view class="feature" data-kind="wechat" bindtap="goInfo">
-      <image class="icon-img" src="/images/ui/boss-wechat-qr.jpg" mode="aspectFill" />
+      <image class="icon-img" src="/images/ui/boss-wechat-cover.jpg" mode="aspectFill" />
       <text class="bold">老板微信</text>
+      <text class="tiny">基本信息</text>
     </view>
     <!-- open-type="share" 直接打开微信「选择发送给谁」面板 -->
     <button class="feature share-feature" open-type="share" data-share="invite">

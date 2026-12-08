@@ -1,14 +1,49 @@
 <view class="info">
-  <image
-    wx:if="{{image}}"
-    class="info-img"
-    src="{{image}}"
-    mode="{{imageMode}}"
-    show-menu-by-longpress="{{true}}"
-    bindtap="previewQr"
-  />
-  <view wx:else class="icon">{{icon}}</view>
-  <view class="title">{{title}}</view>
-  <view class="text">{{text}}</view>
-  <view wx:if="{{image}}" class="hint">点击预览 · 长按可识别图中二维码</view>
+  <block wx:if="{{showStore}}">
+    <view class="profile-card">
+      <image class="cover" src="/images/ui/boss-wechat-cover.jpg" mode="aspectFill" />
+      <view class="profile-main">
+        <view class="title">{{store.name || title}}</view>
+        <view class="company">{{company}}</view>
+      </view>
+    </view>
+
+    <view class="card basics">
+      <view class="section-title">基本信息</view>
+      <view class="row"><text class="label">门店名称</text><text class="value">{{store.name || '如一商务餐'}}</text></view>
+      <view class="row" bindtap="callStore"><text class="label">订餐电话</text><text class="value link">{{store.phone || ''}}</text></view>
+      <view wx:if="{{hoursText}}" class="row"><text class="label">营业时间</text><text class="value">{{hoursText}}</text></view>
+      <view wx:if="{{store.distanceText}}" class="row"><text class="label">服务范围</text><text class="value">{{store.distanceText}}</text></view>
+      <view class="row"><text class="label">经营主体</text><text class="value">{{company}}</text></view>
+      <view class="desc">{{text}}</view>
+    </view>
+
+    <view class="card qr-card">
+      <view class="section-title">老板微信二维码</view>
+      <image
+        wx:if="{{image}}"
+        class="info-img"
+        src="{{image}}"
+        mode="{{imageMode}}"
+        show-menu-by-longpress="{{true}}"
+        bindtap="previewQr"
+      />
+      <view class="hint">点击预览 · 长按可识别图中二维码</view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <image
+      wx:if="{{image}}"
+      class="info-img wide"
+      src="{{image}}"
+      mode="{{imageMode}}"
+      show-menu-by-longpress="{{true}}"
+      bindtap="previewQr"
+    />
+    <view wx:else class="icon">{{icon}}</view>
+    <view class="title">{{title}}</view>
+    <view class="text">{{text}}</view>
+    <view wx:if="{{image}}" class="hint">点击预览 · 长按可识别图中二维码</view>
+  </block>
 </view>
