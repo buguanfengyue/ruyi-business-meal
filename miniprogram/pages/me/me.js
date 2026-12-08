@@ -89,7 +89,6 @@ Page({
       avatarUrl: wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '',
       rows: [
         { title: '我的积分', value: `${user.points || 0}分`, url: '/pages/points/points', icon: '/images/ui/points.png' },
-        { title: '我的订单', value: '', url: '/pages/orders/orders', tab: true, icon: '/images/tab/orders.png' },
         { title: '历史订单', value: '', url: '/pages/order-history/order-history', icon: '/images/empty/orders.png' },
         { title: '我的券包', value: user.availableCoupons ? `${user.availableCoupons}张可用` : '', url: '/pages/coupons/coupons', icon: '/images/ui/quan.png' },
         { title: '我的地址', value: '', url: '/pages/addresses/addresses', icon: '/images/ui/location.png' },
