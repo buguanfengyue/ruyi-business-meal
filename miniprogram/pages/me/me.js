@@ -1,5 +1,5 @@
 const { request, ensureLogin } = require('../../utils/request');
-const { money, maskPhone, toast } = require('../../utils/format');
+const { maskPhone, toast } = require('../../utils/format');
 
 Page({
   data: {
@@ -107,39 +107,5 @@ Page({
     } catch (error) {
       toast(error.message || '手机号绑定失败');
     }
-  },
-
-  async logout() {
-    try {
-      await request('/api/auth/logout', { method: 'POST' });
-    } catch (_) { /* local clear still needed */ }
-    getApp().clearSession();
-    getApp().clearCart();
-    wx.setStorageSync('ruyiLoggedOut', 1);
-    toast('已退出登录');
-    this.setData({ user: null, phoneText: '未登录', rows: [], loggedOut: true });
-    wx.switchTab({ url: '/pages/home/home' });
-  },
-
-  deleteAccount() {
-    wx.showModal({
-      title: '注销账号',
-      content: '注销后将匿名化您的个人信息并清空地址。有未完成订单时无法注销。此操作不可撤销。',
-      confirmText: '确认注销',
-      confirmColor: '#d91e26',
-      success: async ({ confirm }) => {
-        if (!confirm) return;
-        try {
-          await request('/api/me', { method: 'DELETE' });
-          getApp().clearSession();
-          getApp().clearCart();
-          wx.removeStorageSync('ruyiLoggedOut');
-          toast('账号已注销');
-          wx.switchTab({ url: '/pages/home/home' });
-        } catch (error) {
-          toast(error.message);
-        }
-      },
-    });
   },
 });

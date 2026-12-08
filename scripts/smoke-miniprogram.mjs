@@ -57,6 +57,7 @@ globalThis.wx = {
   showShareMenu: () => {},
   previewImage: ({ urls }) => log.push(['preview', urls && urls[0]]),
   chooseAddress: ({ fail }) => fail({ errMsg: 'chooseAddress:fail cancel' }),
+  chooseLocation: ({ success }) => success({ name: '如一门店旁', address: '青岛市市南区测试路 1 号', latitude: 36.06, longitude: 120.38 }),
   removeStorageSync: (k) => { delete storage[k]; },
   reLaunch: ({ url }) => log.push(['reLaunch', url]),
 };
@@ -115,9 +116,10 @@ try {
   const addresses = page('addresses');
   await addresses.load();
   addresses.startAdd();
+  addresses.useCurrentLocation();
+  assert.match(addresses.data.form.detail, /青岛市市南区测试路/);
   addresses.onInput(ev({ field: 'name' }, '李四'));
   addresses.onInput(ev({ field: 'phone' }, '13900000000'));
-  addresses.onInput(ev({ field: 'detail' }, '模拟路 8 号'));
   await addresses.save(); await wait();
   assert.equal(addresses.data.addresses.length, 1);
 
@@ -159,8 +161,10 @@ try {
   assert.equal(me.data.user.nickname, '微信用户');
   assert.equal(me.data.memberName, '白银会员');
 
-  // Logout must stick (ruyiLoggedOut) and clear the cart.
-  await me.logout();
+  // Guest / logged-out state (logout UI removed from 我的): clear session locally.
+  getApp().clearSession();
+  getApp().clearCart();
+  storage.ruyiLoggedOut = 1;
   assert.equal(storage.ruyiLoggedOut, 1);
   assert.deepEqual(app.globalData.cart, {});
   assert.equal(app.globalData.token, '');

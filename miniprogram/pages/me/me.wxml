@@ -35,14 +35,6 @@
     <view class="row-left"><text>隐私政策</text></view>
     <text class="label">›</text>
   </navigator>
-  <view wx:if="{{!loggedOut}}" class="row" bindtap="logout">
-    <view class="row-left"><text>退出登录</text></view>
-    <text class="label">›</text>
-  </view>
-  <view wx:if="{{!loggedOut}}" class="row danger" bindtap="deleteAccount">
-    <view class="row-left"><text>注销账号</text></view>
-    <text class="label">›</text>
-  </view>
 </view>
 
 <view wx:if="{{showProfile}}" class="mask" bindtap="skipProfile">

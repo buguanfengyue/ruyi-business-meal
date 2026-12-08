@@ -9,6 +9,7 @@ Page({
     editing: false,
     form: { name: '', phone: '', detail: '' },
     saving: false,
+    locating: false,
     selectMode: false,
     needLogin: false,
   },
@@ -48,8 +49,41 @@ Page({
   },
 
   startAdd() { this.setData({ editing: true, form: { name: '', phone: '', detail: '' } }); },
-  cancelAdd() { this.setData({ editing: false }); },
+  startAddWithLocation() {
+    const user = getApp().globalData.user || {};
+    this.setData({
+      editing: true,
+      form: {
+        name: user.nickname && user.nickname !== '微信用户' && user.nickname !== '未授权' ? user.nickname : '',
+        phone: isMobilePhone(user.phone) ? user.phone : '',
+        detail: '',
+      },
+    });
+    this.useCurrentLocation();
+  },
+  cancelAdd() { this.setData({ editing: false, locating: false }); },
   onInput(e) { this.setData({ [`form.${e.currentTarget.dataset.field}`]: e.detail.value }); },
+
+  useCurrentLocation() {
+    this.setData({ locating: true });
+    wx.chooseLocation({
+      success: (res) => {
+        const parts = [res.address, res.name].filter(Boolean);
+        const detail = parts.join(' ').trim().slice(0, 100);
+        this.setData({
+          locating: false,
+          editing: true,
+          'form.detail': detail || this.data.form.detail,
+        });
+        toast(detail ? '已填入当前位置，请确认后保存' : '未获取到地址文案，请手动填写');
+      },
+      fail: (err) => {
+        this.setData({ locating: false });
+        if (err && /cancel|deny|auth/i.test(err.errMsg || '')) return;
+        toast('无法获取位置，请在小程序设置中开启位置权限');
+      },
+    });
+  },
 
   importWechat() {
     wx.chooseAddress({
