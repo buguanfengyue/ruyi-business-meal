@@ -10,12 +10,17 @@
 <block wx:else>
   <swiper class="cards" current="{{current}}" previous-margin="44rpx" next-margin="44rpx" bindchange="onSwipe">
     <swiper-item wx:for="{{levels}}" wx:key="level">
-      <view class="card-level">
+      <view class="card-level tone-{{item.tone}}">
         <image class="card-bg" src="{{item.cardImage}}" mode="aspectFill" />
         <view class="card-body">
-          <view class="level-name"><image class="crown-img" src="/images/vip/badge.png" mode="aspectFit" /><text class="vtag">V{{item.level}}</text><text class="name">{{item.name}}</text></view>
+          <view class="level-name">
+            <image class="crown-img" src="/images/vip/badge.png" mode="aspectFit" />
+            <text class="vtag" style="background: {{item.accent}};">V{{item.level}}</text>
+            <text class="name">{{item.name}}</text>
+          </view>
+          <view class="tone-label">{{item.tone === 'silver' ? '银卡专属' : (item.tone === 'gold' ? '金卡专属' : '钻卡专属')}}</view>
           <view class="state">{{item.stateText}}</view>
-          <view class="foot"><text>{{item.footText}}</text><text class="rule" data-index="{{index}}" bindtap="showRule">升级说明 ⓘ</text></view>
+          <view class="foot"><text>{{item.footText}}</text><text class="rule" style="color: {{item.accent}};" data-index="{{index}}" bindtap="showRule">升级说明 ⓘ</text></view>
         </view>
       </view>
     </swiper-item>

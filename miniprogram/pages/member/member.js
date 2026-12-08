@@ -2,7 +2,11 @@ const { request } = require('../../utils/request');
 const { money } = require('../../utils/format');
 const { isLoggedOutError, goLogin } = require('../../utils/auth');
 
-const CARD_IMAGES = ['/images/vip/silver.jpg', '/images/vip/gold.jpg', '/images/vip/diamond.jpg'];
+const CARD_THEMES = [
+  { image: '/images/vip/silver.jpg', tone: 'silver', accent: '#c0c6ce' },
+  { image: '/images/vip/gold.jpg', tone: 'gold', accent: '#e0b45a' },
+  { image: '/images/vip/diamond.jpg', tone: 'diamond', accent: '#7ec8ff' },
+];
 
 Page({
   data: { loading: true, levels: [], current: 0, member: null, phoneBound: false, pointsRule: '', view: null, needLogin: false, error: '' },
@@ -16,13 +20,18 @@ Page({
     try {
       const data = await request('/api/membership');
       const { member } = data;
-      const levels = data.levels.map((l, i) => Object.assign({}, l, {
-        cardImage: CARD_IMAGES[i] || CARD_IMAGES[0],
-        stateText: member.level === l.level ? '当前等级' : member.level > l.level ? '已达到该等级' : '未达到该等级',
-        footText: member.level >= l.level ? '已开通此VIP特权' : '暂未开通此VIP特权',
-        reached: member.level >= l.level,
-        gapText: money(Math.max(0, l.minSpent - member.totalSpent)),
-      }));
+      const levels = data.levels.map((l, i) => {
+        const theme = CARD_THEMES[i] || CARD_THEMES[0];
+        return Object.assign({}, l, {
+          cardImage: theme.image,
+          tone: theme.tone,
+          accent: theme.accent,
+          stateText: member.level === l.level ? '当前等级' : member.level > l.level ? '已达到该等级' : '未达到该等级',
+          footText: member.level >= l.level ? '已开通此VIP特权' : '暂未开通此VIP特权',
+          reached: member.level >= l.level,
+          gapText: money(Math.max(0, l.minSpent - member.totalSpent)),
+        });
+      });
       const current = firstLoad || this.data.needLogin || this.data.error
         ? Math.max(0, member.level - 1)
         : this.data.current;
