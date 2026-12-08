@@ -10,6 +10,7 @@ Page({
     store: null,
     accountName: '未登录',
     phoneText: '点击微信快速登录',
+    avatarUrl: wx.getStorageSync('ruyiAvatar') || '',
   },
 
   onShow() { this.load(); },
@@ -35,6 +36,7 @@ Page({
         loading: false,
         user,
         store: data.store,
+        avatarUrl: wx.getStorageSync('ruyiAvatar') || '',
         accountName: user ? (user.nickname || '微信用户') : '未登录',
         phoneText: loggedOut
           ? '点击微信快速登录'

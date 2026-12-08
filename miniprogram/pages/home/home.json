@@ -1,4 +1,5 @@
 {
-  "navigationBarTitleText": "如一商务餐",
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "",
   "enablePullDownRefresh": true
 }

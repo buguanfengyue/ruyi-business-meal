@@ -1,5 +1,5 @@
 const { request } = require('../../utils/request');
-const { money, formatTime } = require('../../utils/format');
+const { money, formatTime, isToday } = require('../../utils/format');
 const { isLoggedOutError, goLogin } = require('../../utils/auth');
 
 Page({
@@ -11,9 +11,14 @@ Page({
     else this.setData({ error: '' });
     try {
       const data = await request('/api/orders');
+      // 非当天订单归入「我的预定」
       const orders = data.orders
-        .filter((o) => o.schedule && o.schedule !== '尽快送达' && o.schedule !== '立即取单' && o.status !== 'cancelled')
-        .map((o) => Object.assign({}, o, { summary: o.items.map((i) => `${i.name}×${i.quantity}`).join('、'), totalText: money(o.totals.total), timeText: formatTime(o.createdAt) }));
+        .filter((o) => !isToday(o.createdAt) && o.status !== 'cancelled')
+        .map((o) => Object.assign({}, o, {
+          summary: o.items.map((i) => `${i.name}×${i.quantity}`).join('、'),
+          totalText: money(o.totals.total),
+          timeText: formatTime(o.createdAt),
+        }));
       this.setData({ orders, loading: false, needLogin: false, error: '' });
     } catch (error) {
       if (isLoggedOutError(error)) {

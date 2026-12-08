@@ -242,7 +242,14 @@ try {
   assert.ok(inviteAgain.onShareAppMessage().path.includes('inviter='));
   const bookings = page('bookings');
   await bookings.onShow();
-  assert.equal(bookings.data.orders.length, 1);
+  // 非当天订单才进「我的预定」；冒烟下单日期为当天，故为空。
+  assert.equal(bookings.data.orders.length, 0);
+  const ordersPage = page('orders');
+  await ordersPage.load();
+  assert.equal(ordersPage.data.tabs[0].label, '我的订单');
+  assert.ok(ordersPage.data.orders.every((o) => o.isToday));
+  ordersPage.pickTab(ev({ index: 2 }));
+  assert.equal(ordersPage.data.showReorder, true);
 
   console.log('Mini-program page logic smoke test passed');
 } finally {

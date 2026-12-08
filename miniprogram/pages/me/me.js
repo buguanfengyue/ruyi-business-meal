@@ -91,7 +91,7 @@ Page({
         { title: '我的积分', value: `${user.points || 0}分`, url: '/pages/points/points', icon: '/images/ui/points.png' },
         { title: '我的订单', value: '', url: '/pages/orders/orders', tab: true, icon: '/images/tab/orders.png' },
         { title: '我的券包', value: user.availableCoupons ? `${user.availableCoupons}张可用` : '', url: '/pages/coupons/coupons', icon: '/images/ui/quan.png' },
-        { title: '我的预约', value: '', url: '/pages/bookings/bookings', icon: '/images/ui/location.png' },
+        { title: '我的预定', value: '', url: '/pages/bookings/bookings', icon: '/images/ui/location.png' },
         { title: '我的地址', value: '', url: '/pages/addresses/addresses', icon: '/images/ui/location.png' },
         { title: '微信基本信息', value: user.phone ? '已授权' : '待同步', url: '', action: 'sync', icon: '/images/ui/phone.png' },
       ],
