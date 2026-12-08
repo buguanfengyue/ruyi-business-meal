@@ -53,5 +53,10 @@
   align-items: center;
   gap: 10rpx;
 }
-.legal-link { color: #b0b0b0; font-size: 20rpx; line-height: 1.4; }
+.legal-link {
+  color: #2f88e6;
+  font-size: 20rpx;
+  line-height: 1.4;
+  text-decoration: underline;
+}
 .legal-dot { color: #c8c8c8; font-size: 20rpx; }

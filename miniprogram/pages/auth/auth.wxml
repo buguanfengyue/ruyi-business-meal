@@ -5,9 +5,9 @@
     <view class="muted">微信快速登录后，账户基本信息需经您确认从微信授权获取。</view>
     <view class="legal-line">
       登录即表示已阅读
-      <navigator url="/pages/legal/legal?kind=terms" class="link">《用户协议》</navigator>
-      与
-      <navigator url="/pages/legal/legal?kind=privacy" class="link">《隐私政策》</navigator>
+      <navigator url="/pages/legal/legal?kind=terms" class="legal-link">用户协议</navigator>
+      <text class="legal-dot">·</text>
+      <navigator url="/pages/legal/legal?kind=privacy" class="legal-link">隐私政策</navigator>
     </view>
   </view>
 

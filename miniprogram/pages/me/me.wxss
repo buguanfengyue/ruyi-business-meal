@@ -21,3 +21,18 @@ page { background: #fff; }
 .register-title { font-size: 38rpx; font-weight: 700; margin-bottom: 10rpx; }
 .register-input { border: 1rpx solid #eee; border-radius: 10rpx; height: 88rpx; padding: 0 24rpx; text-align: left; margin: 30rpx 0 24rpx; }
 .skip { color: #999; padding: 24rpx; }
+.legal-footer {
+  margin-top: 48rpx;
+  padding: 8rpx 24rpx calc(32rpx + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10rpx;
+}
+.legal-link {
+  color: #2f88e6;
+  font-size: 20rpx;
+  line-height: 1.4;
+  text-decoration: underline;
+}
+.legal-dot { color: #c8c8c8; font-size: 20rpx; }

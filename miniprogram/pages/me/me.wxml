@@ -27,14 +27,12 @@
     </view>
     <text class="label">{{storePhone}} ›</text>
   </view>
-  <navigator class="row" url="/pages/legal/legal?kind=terms">
-    <view class="row-left"><text>用户协议</text></view>
-    <text class="label">›</text>
-  </navigator>
-  <navigator class="row" url="/pages/legal/legal?kind=privacy">
-    <view class="row-left"><text>隐私政策</text></view>
-    <text class="label">›</text>
-  </navigator>
+</view>
+
+<view class="legal-footer">
+  <navigator url="/pages/legal/legal?kind=terms" class="legal-link">用户协议</navigator>
+  <text class="legal-dot">·</text>
+  <navigator url="/pages/legal/legal?kind=privacy" class="legal-link">隐私政策</navigator>
 </view>
 
 <view wx:if="{{showProfile}}" class="mask" bindtap="skipProfile">

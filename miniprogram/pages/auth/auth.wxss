@@ -2,8 +2,24 @@
 .brand-logo { width: 120rpx; height: 120rpx; margin: 8rpx auto 16rpx; display: block; }
 .title { font-size: 42rpx; margin-bottom: 16rpx; }
 .muted { color: #888; font-size: 26rpx; line-height: 1.6; }
-.legal-line { margin-top: 20rpx; color: #888; font-size: 24rpx; line-height: 1.6; }
-.link { color: #2f88e6; display: inline; }
+.legal-line {
+  margin-top: 20rpx;
+  color: #888;
+  font-size: 22rpx;
+  line-height: 1.6;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8rpx;
+}
+.legal-link {
+  color: #2f88e6;
+  font-size: 20rpx;
+  text-decoration: underline;
+  display: inline;
+}
+.legal-dot { color: #c8c8c8; font-size: 20rpx; }
 .card button { margin-bottom: 18rpx; }
 .wx-login { background: #07c160 !important; color: #fff !important; }
 .ghost-phone {
