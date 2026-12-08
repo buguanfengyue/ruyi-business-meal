@@ -21,7 +21,8 @@
     "test:load": "node scripts/load-baseline.mjs",
     "test:stress": "node scripts/race-check.mjs && node scripts/edge-check.mjs && node scripts/load-baseline.mjs",
     "build": "NODE_ENV=production vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "check:size": "node scripts/mp-size.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "6.1.2",
