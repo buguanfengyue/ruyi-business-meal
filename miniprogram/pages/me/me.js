@@ -60,7 +60,13 @@ Page({
     this.setData({ error: '', avatarUrl: wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '' });
     try {
       await ensureLogin();
-      const { user } = await request('/api/me');
+      let { user } = await request('/api/me');
+      if (!user) {
+        // 会话已失效（接口返回 user:null）：重新登录一次再取，避免 present(null) 抛错白屏。
+        await ensureLogin({ force: true });
+        ({ user } = await request('/api/me'));
+      }
+      if (!user) throw new Error('账户数据暂时无法加载，请稍后重试');
       getApp().setUser(user);
       this.present(user);
       this.setData({ loggedOut: false });
@@ -81,6 +87,7 @@ Page({
   },
 
   present(user) {
+    if (!user) return;
     this.setData({
       user,
       phoneText: maskPhone(user.phone),
@@ -171,7 +178,8 @@ Page({
     const detail = event.detail || {};
     const code = detail.code;
     if (!code) {
-      const reason = await describePhoneFailure(detail);
+      let reason = detail.errMsg || '微信未返回 code';
+      try { reason = await describePhoneFailure(detail); } catch (e) { /* 保留基础原因 */ }
       wx.showModal({ title: '手机号授权未完成', content: reason, showCancel: false, confirmText: '知道了' });
       this.refreshPrivacySetting();
       return;
@@ -188,6 +196,7 @@ Page({
     if (!ok) return;
     try {
       const data = await request('/api/auth/phone', { method: 'POST', data: { code } });
+      if (!data || !data.user) throw new Error('手机号绑定结果异常，请重试');
       getApp().setUser(data.user);
       this.present(data.user);
       this.setData({ showProfile: false });

@@ -66,6 +66,7 @@ Page({
   },
 
   present(user, message) {
+    if (!user) return;
     const member = user && user.member && user.member.name ? user.member.name : '普通用户';
     const avatarUrl = currentAvatar() || this.data.avatarUrl || '';
     this.setData({
@@ -148,7 +149,8 @@ Page({
     const detail = event.detail || {};
     const code = detail.code;
     if (!code) {
-      const reason = await describePhoneFailure(detail);
+      let reason = detail.errMsg || '微信未返回 code';
+      try { reason = await describePhoneFailure(detail); } catch (e) { /* 保留基础原因 */ }
       this.setData({ message: `手机号授权未完成：${reason}` });
       this.refreshPrivacySetting();
       return;
@@ -168,6 +170,7 @@ Page({
     }
     try {
       const data = await request('/api/auth/phone', { method: 'POST', data: { code } });
+      if (!data || !data.user) throw new Error('手机号绑定结果异常，请重试');
       getApp().setUser(data.user);
       this.present(data.user, '微信手机号已确认绑定');
       toast('手机号已绑定');

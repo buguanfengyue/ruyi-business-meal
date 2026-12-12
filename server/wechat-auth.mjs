@@ -54,7 +54,9 @@ export function createWechatAuth({ config, db, services, logger = console }) {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || Number(payload.errcode || 0) !== 0) {
       const code = Number(payload.errcode || response.status || 500);
-      throw httpError(502, 'WECHAT_API_ERROR', `微信接口调用失败（${code}）`);
+      const error = httpError(502, 'WECHAT_API_ERROR', `微信接口调用失败（${code}）`);
+      error.wechatErrcode = code;
+      throw error;
     }
     return payload;
   }
@@ -115,12 +117,23 @@ export function createWechatAuth({ config, db, services, logger = console }) {
     if (mode === 'mock') {
       phone = normalizePhone(mockPhone);
     } else {
-      const accessToken = await getAccessToken();
-      const payload = await wechatJson(`/wxa/business/getuserphonenumber?access_token=${encodeURIComponent(accessToken)}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code: phoneCode }),
-      });
+      const callPhoneApi = async () => {
+        const accessToken = await getAccessToken();
+        return wechatJson(`/wxa/business/getuserphonenumber?access_token=${encodeURIComponent(accessToken)}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code: phoneCode }),
+        });
+      };
+      let payload;
+      try {
+        payload = await callPhoneApi();
+      } catch (error) {
+        // access_token 失效（40001/40014/42001）时丢弃缓存重取一次，避免缓存的坏 token 让手机号一直失败。
+        if (![40001, 40014, 42001].includes(error.wechatErrcode)) throw error;
+        accessTokenCache = null;
+        payload = await callPhoneApi();
+      }
       phone = normalizePhone(payload.phone_info?.phoneNumber);
       if (!phone) throw httpError(502, 'WECHAT_PHONE_MISSING', '微信未返回有效手机号');
     }
