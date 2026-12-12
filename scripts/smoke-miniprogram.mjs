@@ -280,6 +280,19 @@ try {
   await mall.onShow();
   assert.equal(mall.data.moduleActive, 'mall');
 
+  // 手机号授权：新用户不带手机号 → 页面回调 → /api/auth/phone 写入；
+  // 授权被拒时必须把微信原始 errMsg 展示出来，而不是静默失败。
+  loginCode = 'mock:phoneuser';
+  getApp().clearSession();
+  const phoneAuth = page('auth');
+  await phoneAuth.login();
+  assert.equal(phoneAuth.data.user.phone, '', '新用户初始不应带手机号');
+  await phoneAuth.onGetPhoneNumber({ detail: { code: 'page-phone-code' } });
+  assert.equal(phoneAuth.data.user.phone, '15805320100');
+  assert.equal(getApp().globalData.user.phone, '15805320100');
+  await phoneAuth.onGetPhoneNumber({ detail: { errMsg: 'getPhoneNumber:fail no permission' } });
+  assert.match(phoneAuth.data.message, /no permission/);
+
   console.log('Mini-program page logic smoke test passed');
 } finally {
   await server.shutdown();
