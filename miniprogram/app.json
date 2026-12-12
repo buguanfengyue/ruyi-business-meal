@@ -55,10 +55,16 @@
   "permission": {
     "scope.userLocation": {
       "desc": "用于填写收货地址时获取当前位置"
+    },
+    "scope.userFuzzyLocation": {
+      "desc": "用于在地图选点时定位到您所在的大致区域"
     }
   },
   "requiredPrivateInfos": [
+    "chooseAddress",
     "chooseLocation",
+    "choosePoi",
+    "getFuzzyLocation",
     "getLocation"
   ],
   "style": "v2",

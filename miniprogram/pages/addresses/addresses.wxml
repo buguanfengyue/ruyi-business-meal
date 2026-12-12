@@ -25,7 +25,10 @@
     <input placeholder="收货手机号（下单联系电话）" type="number" maxlength="11" value="{{form.phone}}" data-field="phone" bindinput="onInput" />
     <view class="loc-row">
       <textarea class="loc-input" placeholder="详细地址（楼栋、门牌号）" maxlength="100" auto-height value="{{form.detail}}" data-field="detail" bindinput="onInput" />
-      <button class="btn-ghost loc-btn" loading="{{locating}}" bindtap="useCurrentLocation">获取当前位置</button>
+      <view class="loc-actions">
+        <button class="btn-ghost loc-btn" loading="{{locating}}" bindtap="useCurrentLocation">地图选点</button>
+        <button class="btn-ghost loc-btn" loading="{{locating}}" bindtap="choosePlace">周边地点</button>
+      </view>
     </view>
     <view class="actions"><button class="btn-ghost" bindtap="cancelAdd">取消</button><button class="btn-red" loading="{{saving}}" bindtap="save">保存</button></view>
   </view>
@@ -35,3 +38,9 @@
     <button class="btn-red add" bindtap="startAdd">+ 新增地址</button>
   </view>
 </block>
+<privacy-popup
+  show="{{privacyShow}}"
+  contractName="{{privacyContractName}}"
+  bind:agree="onPrivacyAgree"
+  bind:disagree="onPrivacyDisagree"
+/>

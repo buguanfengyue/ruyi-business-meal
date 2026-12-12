@@ -8,6 +8,8 @@
 .form input, .form textarea { border: 1rpx solid #eee; border-radius: 8rpx; padding: 20rpx; min-height: 44rpx; width: auto; font-size: 28rpx; }
 .loc-row { display: flex; flex-direction: column; gap: 12rpx; }
 .loc-input { width: auto; }
+.loc-actions { display: flex; gap: 16rpx; }
+.loc-actions .loc-btn { flex: 1; }
 .loc-btn { margin: 0; }
 .actions { display: flex; gap: 20rpx; }
 .actions button { flex: 1; margin: 0; }

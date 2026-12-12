@@ -1,1 +1,6 @@
-{ "navigationBarTitleText": "我的地址" }
+{
+  "navigationBarTitleText": "我的地址",
+  "usingComponents": {
+    "privacy-popup": "/components/privacy-popup/privacy-popup"
+  }
+}

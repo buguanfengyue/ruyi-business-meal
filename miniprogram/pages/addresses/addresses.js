@@ -1,6 +1,10 @@
 const { request } = require('../../utils/request');
 const { toast } = require('../../utils/format');
 const { isLoggedOutError, goLogin, isMobilePhone } = require('../../utils/auth');
+const {
+  chooseWechatAddress, getFuzzyLocation, chooseLocation, choosePoi, placeToDetail,
+} = require('../../utils/private-api');
+const { getPrivacySetting } = require('../../utils/wechat-auth');
 
 Page({
   data: {
@@ -12,6 +16,8 @@ Page({
     locating: false,
     selectMode: false,
     needLogin: false,
+    privacyShow: false,
+    privacyContractName: '',
   },
 
   onLoad(query) {
@@ -37,6 +43,27 @@ Page({
   },
 
   goAuth() { goLogin(); },
+
+  // 由 app.js 的 wx.onNeedPrivacyAuthorization 转交过来，选址/导入地址前需先同意隐私指引。
+  async handlePrivacyRequest(resolve) {
+    this._privacyResolve = resolve;
+    const setting = await getPrivacySetting();
+    this.setData({ privacyShow: true, privacyContractName: (setting && setting.contractName) || '' });
+  },
+
+  onPrivacyAgree() {
+    const resolve = this._privacyResolve;
+    this._privacyResolve = null;
+    this.setData({ privacyShow: false });
+    if (resolve) resolve({ buttonId: 'privacy-agree-btn', event: 'agree' });
+  },
+
+  onPrivacyDisagree() {
+    const resolve = this._privacyResolve;
+    this._privacyResolve = null;
+    this.setData({ privacyShow: false });
+    if (resolve) resolve({ event: 'disagree' });
+  },
 
   pick(e) {
     if (!this.data.selectMode) return;
@@ -64,43 +91,60 @@ Page({
   cancelAdd() { this.setData({ editing: false, locating: false }); },
   onInput(e) { this.setData({ [`form.${e.currentTarget.dataset.field}`]: e.detail.value }); },
 
-  useCurrentLocation() {
+  // 地图选点：先用模糊定位把地图中心移到用户附近（失败则用默认中心）。
+  async useCurrentLocation() {
+    if (this.data.locating) return;
     this.setData({ locating: true });
-    wx.chooseLocation({
-      success: (res) => {
-        const parts = [res.address, res.name].filter(Boolean);
-        const detail = parts.join(' ').trim().slice(0, 100);
-        this.setData({
-          locating: false,
-          editing: true,
-          'form.detail': detail || this.data.form.detail,
-        });
-        toast(detail ? '已填入当前位置，请确认后保存' : '未获取到地址文案，请手动填写');
-      },
-      fail: (err) => {
-        this.setData({ locating: false });
-        if (err && /cancel|deny|auth/i.test(err.errMsg || '')) return;
-        toast('无法获取位置，请在小程序设置中开启位置权限');
-      },
-    });
+    try {
+      const center = await getFuzzyLocation();
+      this.applyPlace(await chooseLocation(center));
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      this.setData({ locating: false });
+    }
   },
 
-  importWechat() {
-    wx.chooseAddress({
-      success: (res) => {
-        const detail = [res.provinceName, res.cityName, res.countyName, res.detailInfo].filter(Boolean).join('');
-        const phone = String(res.telNumber || '').trim();
-        this.setData({
-          editing: true,
-          form: { name: res.userName || '', phone: isMobilePhone(phone) ? phone : '', detail },
-        });
-        toast(isMobilePhone(phone) ? '已填入微信地址，请确认后保存' : '已填入地址，请补全 11 位手机号后保存');
-      },
-      fail: (err) => {
-        if (err && /cancel|deny|auth/i.test(err.errMsg || '')) return;
-        toast('无法打开微信地址，请确认已在隐私指引中声明「地址」');
-      },
-    });
+  // 周边 POI 列表选点；该接口对小程序类目有要求，不可用时自动退回地图选点。
+  async choosePlace() {
+    if (this.data.locating) return;
+    this.setData({ locating: true, editing: true });
+    try {
+      const center = await getFuzzyLocation();
+      let place;
+      try {
+        place = await choosePoi(center);
+      } catch (error) {
+        if (error.code === 'denied') throw error;
+        place = await chooseLocation(center);
+      }
+      this.applyPlace(place);
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      this.setData({ locating: false });
+    }
+  },
+
+  applyPlace(place) {
+    if (!place) return; // 用户取消
+    const detail = placeToDetail(place);
+    this.setData({ editing: true, 'form.detail': detail || this.data.form.detail });
+    toast(detail ? '已填入所选位置，请确认后保存' : '未获取到地址文案，请手动填写');
+  },
+
+  async importWechat() {
+    try {
+      const res = await chooseWechatAddress();
+      if (!res) return; // 用户取消
+      this.setData({
+        editing: true,
+        form: { name: res.name, phone: isMobilePhone(res.phone) ? res.phone : '', detail: res.detail },
+      });
+      toast(isMobilePhone(res.phone) ? '已填入微信地址，请确认后保存' : '已填入地址，请补全 11 位手机号后保存');
+    } catch (error) {
+      toast(error.message);
+    }
   },
 
   async save() {
