@@ -12,20 +12,25 @@
  */
 
 const CANCEL_RE = /cancel/i;
-const DENIED_RE = /deny|auth|privacy|permission|频繁/i;
-const UNSUPPORTED_RE = /not support|not supported|no permission|api.*(not|un)|system permission/i;
+// 先判「接口没开/不支持」，再判「用户拒绝」，否则 "no permission"（后台未开通接口）
+// 会被 /permission/ 误判成用户未授权，提示用户去手机设置里开权限，指错方向。
+const UNSUPPORTED_RE = /not support|not supported|no permission|invalid scope|unsupported|api[^:]*\bnot\b/i;
+const DENIED_RE = /deny|auth|privacy|permission|jssdk/i;
+const BUSY_RE = /频繁|frequen|too many|limit/i;
 
 function toError(err, labels) {
   const msg = (err && err.errMsg) || '';
   const errno = err && err.errno;
   let code = 'failed';
   let message = labels.failed;
-  if (errno === 112 || DENIED_RE.test(msg)) {
-    code = 'denied';
-    message = labels.denied;
-  } else if (UNSUPPORTED_RE.test(msg) || errno === 104 || errno === 1500) {
+  if (UNSUPPORTED_RE.test(msg) || errno === 104 || errno === 1500) {
     code = 'unsupported';
     message = labels.unsupported || labels.failed;
+  } else if (errno === 112 || DENIED_RE.test(msg)) {
+    code = 'denied';
+    message = labels.denied;
+  } else if (BUSY_RE.test(msg)) {
+    message = '操作过于频繁，请稍后再试';
   }
   const error = new Error(message);
   error.code = code;

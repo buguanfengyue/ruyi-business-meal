@@ -56,8 +56,21 @@ globalThis.wx = {
   requestPayment: () => { throw new Error('mock mode must not call wx.requestPayment'); },
   showShareMenu: () => {},
   previewImage: ({ urls }) => log.push(['preview', urls && urls[0]]),
-  chooseAddress: ({ fail }) => fail({ errMsg: 'chooseAddress:fail cancel' }),
+  chooseAddress: ({ success }) => success({
+    userName: '张三',
+    telNumber: '13900000000',
+    provinceName: '山东省',
+    cityName: '青岛市',
+    countyName: '市南区',
+    detailInfo: '测试路1号',
+  }),
   chooseLocation: ({ success }) => success({ name: '如一门店旁', address: '青岛市市南区测试路 1 号', latitude: 36.06, longitude: 120.38 }),
+  // 模拟「周边地点」接口未开通：调用方应自动退回地图选点。
+  choosePoi: ({ fail }) => fail({ errMsg: 'choosePoi:fail no permission' }),
+  getFuzzyLocation: ({ success }) => success({ latitude: 36.06, longitude: 120.38 }),
+  onNeedPrivacyAuthorization: () => {},
+  getPrivacySetting: ({ success }) => success({ needAuthorization: false, privacyContractName: '《用户隐私保护指引》' }),
+  openPrivacyContract: () => {},
   removeStorageSync: (k) => { delete storage[k]; },
   reLaunch: ({ url }) => log.push(['reLaunch', url]),
 };
@@ -116,8 +129,19 @@ try {
   const addresses = page('addresses');
   await addresses.load();
   addresses.startAdd();
-  addresses.useCurrentLocation();
+  await addresses.useCurrentLocation();
   assert.match(addresses.data.form.detail, /青岛市市南区测试路/);
+  // 周边地点接口无权限时应自动回退到地图选点，而不是整个操作失败。
+  await addresses.choosePlace();
+  assert.match(addresses.data.form.detail, /如一门店旁/);
+  addresses.importWechat();
+  await wait();
+  assert.equal(addresses.data.form.phone, '13900000000');
+  assert.match(addresses.data.form.detail, /山东省青岛市市南区测试路1号/);
+  await addresses.handlePrivacyRequest(() => {});
+  assert.equal(addresses.data.privacyShow, true);
+  addresses.onPrivacyDisagree();
+  assert.equal(addresses.data.privacyShow, false);
   addresses.onInput(ev({ field: 'name' }, '李四'));
   addresses.onInput(ev({ field: 'phone' }, '13900000000'));
   await addresses.save(); await wait();
