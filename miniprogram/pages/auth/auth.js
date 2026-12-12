@@ -24,7 +24,7 @@ Page({
     const app = getApp();
     if (app.globalData.token && app.globalData.user && !wx.getStorageSync('ruyiLoggedOut')) {
       this.present(app.globalData.user, '已登录');
-      if (!this.hasWechatProfile(app.globalData.user)) this.askSyncProfile();
+      // 不再首次强制弹出补资料：资料同步入口已隐藏（恢复时在此调用 askSyncProfile）。
     }
   },
 
@@ -86,7 +86,6 @@ Page({
       this.setData({ loading: false });
       this.present(data.user, '微信快速登录成功');
       toast('登录成功');
-      this.askSyncProfile();
     } catch (error) {
       this.setData({ loading: false, message: error.message || '微信登录失败' });
     }

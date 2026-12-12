@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { parseStoreHours } from './data.mjs';
 import { httpError, str, validPhone } from './http.mjs';
 
@@ -94,6 +94,8 @@ export function createServices({ db, config }) {
   }
 
   function presentUser(user) {
+    const nick = String(user.nickname || '').trim();
+    user = { ...user, nickname: !nick || nick === '未授权' || nick === '微信用户' ? defaultNickname(user.id) : nick };
     const member = memberInfo(user);
     const available = db.all('SELECT * FROM coupons WHERE user_id = :id', { id: user.id }).filter((c) => couponStatus(c) === 'available').length;
     return {
@@ -107,6 +109,11 @@ export function createServices({ db, config }) {
       member,
       availableCoupons: available,
     };
+  }
+
+  /** 默认英文昵称：Guest + 用户 id 哈希的 4 位大写十六进制，同一用户恒定。 */
+  function defaultNickname(id) {
+    return `Guest${createHash('sha1').update(String(id)).digest('hex').slice(0, 4).toUpperCase()}`;
   }
 
   function createUser({ id = shortId('u_', 12), openid = null, unionid = null, authMode, nickname = '微信用户', phone = '' }) {
@@ -754,7 +761,7 @@ export function createServices({ db, config }) {
   return {
     localParts, getSetting, setSetting, audit,
     listCategories, listProducts, presentProduct, presentCategory,
-    getUser, createUser, updateUser, deleteUser, presentUser, memberInfo,
+    getUser, defaultNickname, createUser, updateUser, deleteUser, presentUser, memberInfo,
     couponStatus, presentCoupon, issueCoupon, listCoupons, giftCoupon, redeemCoupon,
     calculateQuote, presentQuote,
     listAddresses, createAddress, deleteAddress,

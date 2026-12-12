@@ -182,7 +182,7 @@ try {
 
   const me = page('me');
   await me.load();
-  assert.equal(me.data.user.nickname, '微信用户');
+  assert.match(me.data.user.nickname, /^Guest[0-9A-F]{4}$/);
   assert.equal(me.data.memberName, '白银会员');
 
   // Guest / logged-out state (logout UI removed from 我的): clear session locally.

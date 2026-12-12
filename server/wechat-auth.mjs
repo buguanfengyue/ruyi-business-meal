@@ -76,7 +76,7 @@ export function createWechatAuth({ config, db, services, logger = console }) {
     if (!user.registered) {
       patch.registered = 1;
       const nick = String(user.nickname || '').trim();
-      if (!nick || nick === '未授权') patch.nickname = '微信用户';
+      if (!nick || nick === '未授权' || nick === '微信用户') patch.nickname = services.defaultNickname(user.id);
     }
     return Object.keys(patch).length ? services.updateUser(user.id, patch) : user;
   }
@@ -91,7 +91,7 @@ export function createWechatAuth({ config, db, services, logger = console }) {
       const existing = services.getUser(id);
       if (existing) return issueSession(ensureWechatProfile(existing), false);
       return issueSession(
-        ensureWechatProfile(services.createUser({ id, authMode: 'mock', nickname: '微信用户', phone: named ? '' : mockPhone })),
+        ensureWechatProfile(services.createUser({ id, authMode: 'mock', nickname: services.defaultNickname(id), phone: named ? '' : mockPhone })),
         true,
       );
     }
@@ -139,7 +139,7 @@ export function createWechatAuth({ config, db, services, logger = console }) {
     }
     const patch = { phone, registered: 1 };
     const nick = String(session.user.nickname || '').trim();
-    if (!nick || nick === '未授权') patch.nickname = '微信用户';
+    if (!nick || nick === '未授权' || nick === '微信用户') patch.nickname = services.defaultNickname(session.user.id);
     return { token, user: services.updateUser(session.user.id, patch) };
   }
 

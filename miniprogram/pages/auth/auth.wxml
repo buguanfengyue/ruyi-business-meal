@@ -2,7 +2,7 @@
   <view class="card intro">
     <image class="brand-logo" src="/images/ui/logo.png" mode="aspectFit" />
     <view class="brand title">如一商务餐</view>
-    <view class="muted">微信快速登录后，账户基本信息需经您确认从微信授权获取。</view>
+    <view class="muted">微信快速登录后即可使用，默认使用游客头像和昵称。</view>
     <view class="legal-line">
       登录即表示已阅读
       <navigator url="/pages/legal/legal?kind=terms" class="legal-link">用户协议</navigator>
@@ -15,7 +15,7 @@
     <button class="primary wx-login" bindtap="login" loading="{{loading}}">
       {{loggedIn ? '重新微信快速登录' : '微信快速登录'}}
     </button>
-    <button wx:if="{{loggedIn}}" class="ghost-phone" bindtap="askSyncProfile">从微信同步基本信息</button>
+    <!-- 暂时隐藏同步入口：<button wx:if="{{loggedIn}}" class="ghost-phone" bindtap="askSyncProfile">从微信同步基本信息</button> -->
     <view wx:if="{{message}}" class="message">{{message}}</view>
   </view>
 
@@ -54,7 +54,7 @@
     <view class="row"><text class="label">头像</text>
       <image class="avatar-sm" src="{{avatarUrl || '/images/ui/avatar-default.png'}}" mode="aspectFill" />
     </view>
-    <view class="row"><text class="label">昵称</text><text class="value">{{user.nickname || '未授权'}}</text></view>
+    <view class="row"><text class="label">昵称</text><text class="value">{{user.nickname || 'Guest'}}</text></view>
     <view class="row"><text class="label">手机号</text><text class="value">{{user.phone || '未授权'}}</text></view>
     <view class="row"><text class="label">会员</text><text class="value">{{memberText}}</text></view>
     <view class="row"><text class="label">可用券</text><text class="value">{{user.availableCoupons || 0}} 张</text></view>

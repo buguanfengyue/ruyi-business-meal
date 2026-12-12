@@ -99,7 +99,8 @@ Page({
         { title: '历史订单', value: '', url: '/pages/order-history/order-history', icon: '/images/empty/orders.png' },
         { title: '我的券包', value: user.availableCoupons ? `${user.availableCoupons}张可用` : '', url: '/pages/coupons/coupons', icon: '/images/ui/quan.png' },
         { title: '我的地址', value: '', url: '/pages/addresses/addresses', icon: '/images/ui/location.png' },
-        { title: '微信基本信息', value: user.phone ? '已授权' : '待同步', url: '', action: 'sync', icon: '/images/ui/phone.png' },
+        // 暂时隐藏「同步微信资料」入口，恢复时取消注释：
+        // { title: '微信基本信息', value: user.phone ? '已授权' : '待同步', url: '', action: 'sync', icon: '/images/ui/phone.png' },
       ],
     });
   },

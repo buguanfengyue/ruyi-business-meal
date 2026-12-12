@@ -89,8 +89,9 @@ export function registerPublicRoutes(router, { db, config, services, auth, payme
   router.post('/api/session/register', async ({ req }) => {
     const user = currentUser(req, { required: true });
     const body = await readJson(req);
-    const nickname = str(body.nickname, 40);
-    if (!nickname || nickname.length > 30) throw httpError(400, 'INVALID_NICKNAME', '昵称不能为空且不超过 30 个字符');
+    // 昵称不再必填：留空时使用默认英文名。
+    const nickname = str(body.nickname, 40) || services.defaultNickname(user.id);
+    if (nickname.length > 30) throw httpError(400, 'INVALID_NICKNAME', '昵称不超过 30 个字符');
     return { user: services.presentUser(services.updateUser(user.id, { nickname, registered: 1 })) };
   });
 

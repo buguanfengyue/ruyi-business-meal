@@ -1,8 +1,9 @@
-<view class="profile" bindtap="{{loggedOut ? 'goAuth' : 'tapProfile'}}">
+<view class="profile" bindtap="{{loggedOut ? 'goAuth' : 'noop'}}">
   <image class="avatar" src="{{avatarUrl || '/images/ui/avatar-default.png'}}" mode="aspectFill" />
   <view class="profile-main"><view class="name">{{loggedOut ? '未登录' : (user.nickname || '微信用户')}}</view><view class="label">{{phoneText}}</view></view>
   <text wx:if="{{loggedOut}}" class="red hint">去登录 ›</text>
-  <text wx:elif="{{user && !user.phone}}" class="red hint">同步微信资料 ›</text>
+  <!-- 暂时隐藏「同步微信资料」入口（代码保留，恢复时取消注释）：
+  <text wx:elif="{{user && !user.phone}}" class="red hint" bindtap="tapProfile">同步微信资料 ›</text> -->
 </view>
 <view wx:if="{{error}}" class="card error" bindtap="load">{{error}}（点击重试）</view>
 <navigator wx:if="{{!loggedOut}}" class="member" url="/pages/member/member">
