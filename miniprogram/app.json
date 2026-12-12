@@ -64,8 +64,7 @@
     "chooseAddress",
     "chooseLocation",
     "choosePoi",
-    "getFuzzyLocation",
-    "getLocation"
+    "getFuzzyLocation"
   ],
   "style": "v2",
   "sitemapLocation": "sitemap.json"
