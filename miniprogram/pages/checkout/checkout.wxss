@@ -1,4 +1,4 @@
-.page-pad { padding: 24rpx 24rpx 160rpx; }
+.page-pad { padding: 24rpx 24rpx calc(160rpx + env(safe-area-inset-bottom)); }
 .empty-img { width: 280rpx; height: 240rpx; margin-bottom: 12rpx; }
 .location-line { display: flex; align-items: center; gap: 8rpx; }
 .inline-icon { width: 28rpx; height: 28rpx; }
@@ -10,9 +10,18 @@
 .phone { font-weight: 700; flex: 1; }
 .note { width: 100%; box-sizing: border-box; min-height: 80rpx; border: 1rpx solid #eee; border-radius: 8rpx; padding: 16rpx; font-size: 28rpx; margin-top: 12rpx; }
 .center { text-align: center; padding: 16rpx; }
-.total { margin-left: 32rpx; flex: 1; }
+.total { margin-left: 32rpx; flex: 1; display: flex; align-items: center; }
 .big { font-size: 40rpx; font-weight: 700; }
-.confirm { height: 112rpx; line-height: 112rpx; width: 250rpx; text-align: center; background: #d91e26; color: #fff; font-size: 32rpx; }
+.confirm {
+  flex-shrink: 0;
+  height: 112rpx;
+  line-height: 112rpx;
+  width: 250rpx;
+  text-align: center;
+  background: #d91e26;
+  color: #fff;
+  font-size: 32rpx;
+}
 .confirm.disabled { opacity: .6; }
 .coupon-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 24rpx 24rpx 0 0; padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom)); max-height: 70vh; display: flex; flex-direction: column; }
 .sheet-title { font-size: 32rpx; font-weight: 700; margin-bottom: 16rpx; }

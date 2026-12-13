@@ -26,6 +26,7 @@ Page({
     addressId: '',
     addressText: '选择收货地址',
     submitting: false,
+    quoting: false,
     empty: cartEmpty(),
     submitLabel: '确认下单',
     showCoupons: false,
@@ -77,14 +78,16 @@ Page({
   async quote() {
     const items = this.cartItems();
     if (!items.length) {
-      this.setData({ items: [], quote: null, empty: true, submitLabel: '确认下单' });
+      this.setData({ items: [], quote: null, quoting: false, empty: true, submitLabel: '确认下单' });
       return;
     }
-    this.setData({ quote: null, quoteError: '', empty: false });
+    // Keep the previous quote while refreshing so the confirm button stays tappable.
+    this.setData({ quoting: true, quoteError: '', empty: false });
     try {
       const data = await request('/api/cart/quote', { method: 'POST', data: { items, couponId: this.data.couponId || undefined } });
       const total = Number(data.total) || 0;
       this.setData({
+        quoting: false,
         quote: Object.assign({}, data, { totalText: money(data.total), discountText: money(data.discount), payable: data.subtotal - data.discount }),
         items: data.items.map((i) => Object.assign({}, i, { lineText: money(i.lineTotal) })),
         submitLabel: total === 0 ? '提交订单' : '确认下单',
@@ -92,11 +95,12 @@ Page({
       this.updateCouponText();
     } catch (error) {
       if (this.data.couponId) {
-        this.setData({ couponId: '' });
+        this.setData({ couponId: '', quoting: false });
         toast(error.message);
         this.quote();
       } else {
-        this.setData({ quoteError: error.message });
+        this.setData({ quoting: false, quoteError: error.message || '金额计算失败' });
+        toast(error.message || '金额计算失败，请下拉重试');
       }
     }
   },
@@ -147,12 +151,19 @@ Page({
   onNote(e) { this.setData({ note: e.detail.value }); },
 
   async submit() {
-    const { quote, submitting, addressId, addresses } = this.data;
-    if (!quote || submitting) return;
+    const { quote, quoting, submitting, addressId, addresses, quoteError } = this.data;
+    if (submitting) return;
+    if (quoting && !quote) return toast('订单金额计算中，请稍候');
+    if (!quote) return toast(quoteError || '订单金额未就绪，请返回点单页重试');
     const address = addresses.find((a) => a.id === addressId);
     if (!addressId || !address) {
       toast(addresses.length ? '请选择收货地址' : '请先添加收货地址');
       if (!addresses.length) this.chooseAddress();
+      return;
+    }
+    if (!address.phone) {
+      toast('收货地址缺少手机号，请完善后再下单');
+      this.chooseAddress();
       return;
     }
     this.setData({ submitting: true });

@@ -30,7 +30,7 @@
 </view>
 <view wx:if="{{!empty}}" class="bottom-bar">
   <view class="total">共计 <text class="red big">{{quote ? '¥' + quote.totalText : '计算中…'}}</text></view>
-  <view class="confirm {{!quote || submitting ? 'disabled' : ''}}" bindtap="submit">{{submitting ? '提交中…' : submitLabel}}</view>
+  <view class="confirm {{!quote || quoting || submitting ? 'disabled' : ''}}" catchtap="submit">{{submitting ? '提交中…' : (quoting && !quote ? '计算中…' : submitLabel)}}</view>
 </view>
 
 <view wx:if="{{showCoupons}}" class="mask" bindtap="closeCoupons">
