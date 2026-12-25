@@ -17,6 +17,7 @@
 | `pages/coupons` | 券包：可使用/已使用/不可用/已赠送，转赠（分享或兑换码）、兑换码领取 |
 | `pages/points` / `pages/bookings` | 我的积分、我的预约 |
 | `pages/addresses` | 收货地址管理 |
+| `pages/rider` | 骑手端：待取/配送中/已完成订单、接单/取餐/送达、当前定位与配送中实时定位上报（需隐私弹窗授权位置信息） |
 | `pages/info` | 尚未定义业务规则的入口占位页 |
 | `pages/auth` | 微信登录 / 手机号授权调试页 |
 
@@ -37,6 +38,7 @@
 - `pages/auth/auth.js` 调用 `wx.login`，把临时 code 发给 `/api/auth/login`。
 - 用户点击手机号按钮后，`event.detail.code` 发给 `/api/auth/phone`，服务端再调用微信手机号接口。
 - 服务端 session token 保存在小程序本地 storage；AppSecret 只存在云端环境变量。
+- 骑手端 `wx.getLocation`（gcj02）与持续定位 `wx.startLocationUpdate + wx.onLocationChange` 需要在小程序后台开通 `getLocation` / `startLocationUpdate` / `onLocationChange`，并在《用户隐私保护指引》中声明「收集你的位置信息」；申请说明见仓库根目录 `docs/rider-location-application.md`。
 
 ## 当前本地 API
 

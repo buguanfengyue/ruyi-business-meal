@@ -26,6 +26,7 @@ npm run dev
 | `npm run admin:password -- boss` | 重置管理员密码 |
 | `npm run db:backup` | 在线备份数据库到 `data/backups/` |
 | `npm test` | 全部冒烟测试（顾客链路、商户端、持久化、微信登录与支付 v3） |
+| `npm run test:rider` | 骑手端与实时定位冒烟测试（mock `wx.getLocation` / 持续定位 / 拒绝授权） |
 
 代码结构：`server/config.mjs` 配置校验 · `db.mjs` 表结构与迁移 · `services.mjs` 业务逻辑 · `routes-public.mjs` 顾客接口 · `admin.mjs` 商户接口 · `wechat-auth.mjs` 微信登录 · `wechat-pay.mjs` 微信支付 v3 · `app.mjs` 组装、安全头、定时任务。
 
@@ -53,6 +54,17 @@ npm run dev
 | GET | `/api/invite` · `/api/partner` | 推荐朋友 · 共享合伙人（服务端保留；小程序合伙人页已下线，入口以邀请页为准） |
 | GET / POST / DELETE | `/api/addresses[/:id]` | 收货地址 |
 
+### 骑手端与实时定位接口（需小程序登录会话）
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/api/rider/profile` | 骑手资料与最近一次上报的定位 |
+| GET | `/api/rider/orders?scope=pending\|delivering\|completed\|cancelled\|all` | 骑手工作台订单（配送单：待接单/待取餐/配送中/已完成/已取消） |
+| POST | `/api/rider/orders/:id/accept` · `/pickup` · `/deliver` | 接单 / 取餐 / 送达；请求需携带当前定位（或骑手最近 10 分钟内有上报定位） |
+| POST | `/api/rider/location` | 上报骑手当前位置（gcj02），更新 `riders` 最新定位与进行中订单的配送位置/轨迹 |
+
+骑手端小程序页面为 `miniprogram/pages/rider`（「我的」页入口），配送中通过 `wx.startLocationUpdate` + `wx.onLocationChange` 持续定位并按节流上报，离开页面/全部送达后停止监听。微信后台接口权限申请、《用户隐私保护指引》「位置信息」补填与 `requiredPrivateInfos` 核对见 [docs/rider-location-application.md](docs/rider-location-application.md)。
+
 ### 商户接口（`Authorization: Bearer <管理员 token>`）
 
 | 方法 | 路径 | 用途 |
@@ -71,7 +83,7 @@ npm run dev
 | GET | `/api/admin/audit` | 操作日志 |
 | POST | `/api/admin/backup` | 立即备份数据库 |
 
-订单状态：`pending_payment` 待支付 → `paid` 待接单 → `preparing` 备餐中 → `completed` 已完成；`cancelled` 已取消（`refundStatus`：待退款 / 退款中 / 已退款 / 退款失败）。
+订单状态：`pending_payment` 待支付 → `paid` 待接单 → `preparing` 备餐中 → `completed` 已完成；`cancelled` 已取消（`refundStatus`：待退款 / 退款中 / 已退款 / 退款失败）。骑手端在 `orders` 上记录 `rider_id`、`rider_accepted_at`、`picked_up_at`、`delivered_at` 与骑手定位，并新增 `riders`、`rider_locations` 表，不改动顾客/商户原有状态流转。
 
 会员与价格：商品 `oldPrice` 为原价，结算按会员等级折扣（绑定手机号=白银 98 折，累计实付满 888=黄金 95 折，满 2888=钻石 9 折），满减券门槛按会员价计算。等级、积分由已支付订单实时计算，取消后自动回退。
 

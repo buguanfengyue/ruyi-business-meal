@@ -1,0 +1,100 @@
+<view class="page rider-page">
+  <view wx:if="{{needLogin}}" class="empty">
+    <view>登录后进入骑手工作台</view>
+    <button class="btn-red" bindtap="goAuth">去登录</button>
+  </view>
+  <block wx:else>
+    <view wx:if="{{rider}}" class="card rider-card">
+      <view class="rider-main">
+        <view class="rider-name">{{rider.name}}</view>
+        <view class="label">{{riderPhoneText}} · 骑手工作台</view>
+      </view>
+      <view class="rider-stats">
+        <view class="stat"><text class="stat-num">{{counts.pending}}</text><text class="label">待取</text></view>
+        <view class="stat"><text class="stat-num">{{counts.delivering}}</text><text class="label">配送中</text></view>
+        <view class="stat"><text class="stat-num">{{counts.completed}}</text><text class="label">已完成</text></view>
+      </view>
+    </view>
+
+    <view class="card location-card">
+      <view class="loc-head">
+        <view class="loc-title">骑手实时定位</view>
+        <view class="loc-badge {{tracking ? 'on' : 'off'}}">{{locationStatusText}}</view>
+      </view>
+      <view wx:if="{{location}}" class="loc-text">当前定位（gcj02）：{{locationText}}</view>
+      <view wx:elif="{{locating}}" class="label">正在获取当前位置…</view>
+      <view wx:else class="label">尚未获取当前位置</view>
+      <view wx:if="{{location}}" class="label loc-meta">{{accuracyText}}{{accuracyText ? ' · ' : ''}}更新于 {{locationTimeText}}{{lastReportedAt ? ' · 已上报服务端' : ''}}</view>
+      <view wx:if="{{locationError}}" class="loc-error">{{locationError}}</view>
+      <view wx:if="{{locationHint}}" class="loc-hint">{{locationHint}}</view>
+      <view class="label loc-tip">接单、取餐、送达均需先获取并上报当前位置；配送中自动持续定位，离开页面或全部送达后停止监听。</view>
+      <view class="loc-actions">
+        <button class="btn-ghost mini" loading="{{locating}}" bindtap="refreshLocationTap">刷新定位</button>
+        <button wx:if="{{tracking}}" class="btn-ghost mini" bindtap="stopTrackingTap">停止实时定位</button>
+        <button wx:elif="{{hasActiveOrder}}" class="btn-red mini" bindtap="startTrackingTap">开启实时定位</button>
+      </view>
+    </view>
+
+    <view class="scopes">
+      <view
+        wx:for="{{scopes}}"
+        wx:key="id"
+        class="scope {{scopeActive === index ? 'active' : ''}}"
+        data-index="{{index}}"
+        bindtap="pickScope"
+      >
+        <text>{{item.label}}</text>
+        <text wx:if="{{item.recommended}}" class="rec">推荐</text>
+        <text wx:if="{{item.count}}" class="count">{{item.count}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{loading}}" class="empty">加载中…</view>
+    <view wx:elif="{{error}}" class="empty">
+      <view>{{error}}</view>
+      <button class="btn-red" bindtap="retry">点击重试</button>
+    </view>
+    <block wx:else>
+      <view wx:if="{{filtered.length}}" class="order-list">
+        <view wx:for="{{filtered}}" wx:key="id" class="card order-card">
+          <view class="order-head">
+            <view class="order-head-left">
+              <text class="pickup">#{{item.pickupNo}}</text>
+              <text class="status status-{{item.riderStatus}}">{{item.riderStatusText}}</text>
+            </view>
+            <text class="order-time">{{item.timeText}}</text>
+          </view>
+          <view class="addr">
+            <view class="addr-top">
+              <text class="addr-name">{{item.customerName}}</text>
+              <text class="addr-phone">{{item.customerPhone}}</text>
+            </view>
+            <view class="addr-detail">{{item.addressDetail}}</view>
+          </view>
+          <view class="line"><text class="label">配送时段</text><text>{{item.scheduleText}}</text></view>
+          <view class="line"><text class="label">餐品（{{item.itemCount}}件）</text><text class="items">{{item.itemsText}}</text></view>
+          <view wx:if="{{item.note}}" class="line"><text class="label">订单备注</text><text class="note">{{item.note}}</text></view>
+          <view wx:if="{{item.pickedUpText}}" class="line"><text class="label">取餐时间</text><text>{{item.pickedUpText}}</text></view>
+          <view wx:if="{{item.deliveredText}}" class="line"><text class="label">送达时间</text><text>{{item.deliveredText}}</text></view>
+          <view class="order-foot">
+            <button class="btn-ghost mini" data-phone="{{item.customerPhone}}" bindtap="callCustomer">联系顾客</button>
+            <button wx:if="{{item.canAccept}}" class="btn-red mini" data-id="{{item.id}}" loading="{{actionId === item.id}}" bindtap="accept">接单</button>
+            <button wx:if="{{item.canPickup}}" class="btn-red mini" data-id="{{item.id}}" loading="{{actionId === item.id}}" bindtap="pickup">取餐</button>
+            <button wx:if="{{item.canDeliver}}" class="btn-red mini" data-id="{{item.id}}" loading="{{actionId === item.id}}" bindtap="deliver">送达</button>
+          </view>
+        </view>
+      </view>
+      <view wx:else class="empty">
+        <image class="empty-img" src="/images/empty/orders.png" mode="aspectFit" />
+        <view>{{emptyText}}</view>
+      </view>
+    </block>
+  </block>
+</view>
+
+<privacy-popup
+  show="{{privacyShow}}"
+  contractName="{{privacyContractName}}"
+  bind:agree="onPrivacyAgree"
+  bind:disagree="onPrivacyDisagree"
+/>

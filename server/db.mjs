@@ -162,6 +162,46 @@ const MIGRATIONS = [
   CREATE UNIQUE INDEX orders_user_client_request ON orders(user_id, client_request_id)
     WHERE client_request_id IS NOT NULL;
   `,
+  // Rider workbench (接单/取餐/送达) and realtime delivery location tracking.
+  `
+  ALTER TABLE orders ADD COLUMN rider_id TEXT;
+  ALTER TABLE orders ADD COLUMN rider_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE orders ADD COLUMN rider_phone TEXT NOT NULL DEFAULT '';
+  ALTER TABLE orders ADD COLUMN rider_accepted_at TEXT;
+  ALTER TABLE orders ADD COLUMN picked_up_at TEXT;
+  ALTER TABLE orders ADD COLUMN delivered_at TEXT;
+  ALTER TABLE orders ADD COLUMN rider_lat REAL;
+  ALTER TABLE orders ADD COLUMN rider_lng REAL;
+  ALTER TABLE orders ADD COLUMN rider_accuracy REAL;
+  ALTER TABLE orders ADD COLUMN rider_location_at TEXT;
+  CREATE INDEX orders_rider ON orders(rider_id, created_at);
+  CREATE TABLE riders (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    last_lat REAL,
+    last_lng REAL,
+    last_accuracy REAL,
+    last_speed REAL,
+    last_location_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE rider_locations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    rider_id TEXT NOT NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    accuracy REAL,
+    speed REAL,
+    altitude REAL,
+    horizontal_accuracy REAL,
+    vertical_accuracy REAL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX rider_locations_order ON rider_locations(order_id, created_at);
+  `,
 ];
 
 // node:sqlite rejects unknown names, undefined and booleans. Bind exactly the

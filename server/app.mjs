@@ -7,6 +7,7 @@ import { createWechatAuth } from './wechat-auth.mjs';
 import { createPayments } from './wechat-pay.mjs';
 import { registerPublicRoutes } from './routes-public.mjs';
 import { registerAdminRoutes, createAdmin, refundIfNeeded } from './admin.mjs';
+import { registerRiderRoutes } from './rider.mjs';
 import { clientIp, createRateLimiter, createRouter, json, sendError } from './http.mjs';
 
 const SECURITY_HEADERS = {
@@ -43,6 +44,7 @@ export function createApp({ config, db = openDatabase(config.databasePath), logg
   const router = createRouter();
   const deps = { db, config, services, auth, payments, limiter, ip };
   registerPublicRoutes(router, deps);
+  registerRiderRoutes(router, deps);
   registerAdminRoutes(router, deps);
 
   function corsHeaders(req) {

@@ -2,7 +2,7 @@ const { request } = require('../../utils/request');
 const { toast } = require('../../utils/format');
 const { isLoggedOutError, goLogin, isMobilePhone } = require('../../utils/auth');
 const {
-  chooseWechatAddress, getFuzzyLocation, chooseLocation, choosePoi, placeToDetail,
+  chooseWechatAddress, getCurrentLocation, chooseLocation, choosePoi, placeToDetail,
 } = require('../../utils/private-api');
 const { getPrivacySetting } = require('../../utils/wechat-auth');
 
@@ -91,12 +91,14 @@ Page({
   cancelAdd() { this.setData({ editing: false, locating: false }); },
   onInput(e) { this.setData({ [`form.${e.currentTarget.dataset.field}`]: e.detail.value }); },
 
-  // 地图选点：先用模糊定位把地图中心移到用户附近（失败则用默认中心）。
+  // 地图选点：先用当前位置把地图中心移到用户附近（失败则用默认中心）。
   async useCurrentLocation() {
     if (this.data.locating) return;
     this.setData({ locating: true });
     try {
-      const center = await getFuzzyLocation();
+      // requiredPrivateInfos 中 getLocation 与 getFuzzyLocation 互斥，
+      // 骑手端需要精确定位，因此统一使用 getLocation（gcj02）作为地图中心；失败则用默认中心。
+      const center = await getCurrentLocation().catch(() => null);
       this.applyPlace(await chooseLocation(center));
     } catch (error) {
       toast(error.message);
@@ -110,7 +112,7 @@ Page({
     if (this.data.locating) return;
     this.setData({ locating: true, editing: true });
     try {
-      const center = await getFuzzyLocation();
+      const center = await getCurrentLocation().catch(() => null);
       let place;
       try {
         place = await choosePoi(center);
