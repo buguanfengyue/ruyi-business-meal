@@ -22,11 +22,14 @@
           class="rider-map"
           latitude="{{riderMapCenter.latitude}}"
           longitude="{{riderMapCenter.longitude}}"
-          scale="16"
+          scale="{{riderMapScale}}"
           markers="{{riderMarkers}}"
-          include-points="{{mapIncludePoints}}"
           show-location="{{false}}"
         ></map>
+      </view>
+      <view wx:if="{{mapLegendText}}" class="rider-legend">
+        <view class="rider-legend-text">{{mapLegendText}}</view>
+        <view wx:if="{{riderDistanceText}}" class="rider-distance">{{riderDistanceText}}</view>
       </view>
       <view wx:if="{{riderLocation}}" class="rider-info">
         <view class="rider-time">最后更新：{{riderUpdatedText}}</view>

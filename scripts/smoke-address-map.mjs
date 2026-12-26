@@ -1,7 +1,7 @@
 // Address coordinates + customer order-detail map smoke test.
 // Covers mini-program address page coordinate capture (chooseLocation / choosePoi),
 // WeChat import (no coordinates), order snapshot/API visibility, and the two-marker
-// map (rider + address, include-points) plus legacy order compatibility.
+// map (rider + address midpoint/scale/legend) plus legacy order compatibility.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -227,18 +227,26 @@ try {
   const addressMarker = detail.data.riderMarkers.find((marker) => marker.id === 2);
   assert.ok(riderMarker && addressMarker);
   assert.ok(Math.abs(riderMarker.latitude - 36.063) < 1e-9);
-  assert.match(riderMarker.callout.content, /骑手/);
+  assert.equal(riderMarker.iconPath, '/images/ui/location-rider.png');
+  assert.match(riderMarker.callout.content, /^骑手( \S+)?$/);
   assert.ok(Math.abs(addressMarker.latitude - 36.061) < 1e-9);
   assert.ok(Math.abs(addressMarker.longitude - 120.381) < 1e-9);
-  assert.match(addressMarker.callout.content, /收货地址/);
-  assert.match(addressMarker.callout.content, /赵六/);
-  assert.match(addressMarker.callout.content, /青岛市市南区测试路1号/);
-  assert.equal(detail.data.mapIncludePoints.length, 2, 'include-points 同时包含两个标记');
-  assert.deepEqual(
-    detail.data.mapIncludePoints.map((point) => [point.latitude, point.longitude]),
-    [[36.063, 120.383], [36.061, 120.381]],
-  );
-  assert.ok(Math.abs(detail.data.riderMapCenter.latitude - 36.063) < 1e-9);
+  assert.equal(addressMarker.iconPath, '/images/ui/location-address.png');
+  assert.equal(addressMarker.callout.content, '收货地址 赵六', '地址气泡只保留「收货地址 + 收货人」');
+  assert.ok(!addressMarker.callout.content.includes('青岛市市南区测试路1号'), '详细地址不进气泡');
+  assert.ok(Math.abs(detail.data.riderMapCenter.latitude - 36.062) < 1e-9, '地图中心取两点中点');
+  assert.ok(Math.abs(detail.data.riderMapCenter.longitude - 120.382) < 1e-9);
+  assert.equal(detail.data.riderMapScale, 16, '按两点距离计算缩放');
+  assert.equal(detail.data.mapLegendText, '红点：骑手 · 蓝点：收货地址');
+  assert.equal(detail.data.riderDistanceText, '距收货地址约 286 米');
+  // Reported ~400m scenario: midpoint center + scale keeps both markers inside padded viewport.
+  const reportedRider = { latitude: 30.6581, longitude: 104.0669 };
+  const reportedAddress = { latitude: 30.656, longitude: 104.0705 };
+  const reportedView = detail.computeMapView(reportedRider, reportedAddress);
+  assert.ok(Math.abs(reportedView.center.latitude - 30.65705) < 1e-9);
+  assert.ok(Math.abs(reportedView.center.longitude - 104.0687) < 1e-9);
+  assert.equal(reportedView.scale, 16);
+  assert.equal(detail.formatDistance(detail.distanceMeters(reportedRider, reportedAddress)), '距收货地址约 416 米');
   assert.match(detail.data.riderUpdatedText, /\d{2}-\d{2} \d{2}:\d{2}/);
   assert.match(detail.data.riderAccuracyText, /8 米/);
   const callsBefore = openLocationCalls.length;
@@ -286,13 +294,20 @@ try {
   assert.equal(legacyDetail.data.riderMarkers.length, 1, '历史订单仅显示骑手 marker');
   assert.equal(legacyDetail.data.riderMarkers[0].id, 1);
   assert.equal(legacyDetail.data.riderMarkers[0].title, '骑手');
-  assert.deepEqual(legacyDetail.data.mapIncludePoints, [{ latitude: 36.064, longitude: 120.384 }]);
+  assert.equal(legacyDetail.data.riderMarkers[0].iconPath, '/images/ui/location-rider.png');
   assert.ok(legacyDetail.data.riderMapCenter);
+  assert.equal(legacyDetail.data.riderMapScale, 16);
+  assert.equal(legacyDetail.data.mapLegendText, '红点：骑手');
+  assert.equal(legacyDetail.data.riderDistanceText, '');
   legacyDetail.onUnload();
 
   const wxml = fs.readFileSync(path.join(mpRoot, 'pages/order-detail/order-detail.wxml'), 'utf8');
-  assert.match(wxml, /include-points="\{\{mapIncludePoints\}\}"/);
+  assert.match(wxml, /scale="\{\{riderMapScale\}\}"/);
+  assert.ok(!wxml.includes('include-points'));
   assert.match(wxml, /markers="\{\{riderMarkers\}\}"/);
+  assert.match(wxml, /\{\{mapLegendText\}\}/);
+  assert.match(wxml, /\{\{riderDistanceText\}\}/);
+  assert.match(wxml, /\{\{order\.address\.name\}\} \{\{order\.address\.detail\}\}/, '详细地址仍保留在页面文字');
   assert.ok(wxml.includes('骑手位置暂未上报'));
 
   console.log('Address coordinates & order-detail map smoke test passed');

@@ -12,6 +12,17 @@ const HINTS = {
 // Poll the lightweight order detail endpoint while the rider is on the way.
 const RIDER_POLL_MS = 12000;
 
+// Embedded map viewport tuning: keep markers and their callouts away from the
+// edges when centering on both the rider and the delivery address.
+const MAP_WIDTH_PX = 320;
+const MAP_HEIGHT_PX = 230;
+const MAP_PADDING_X_PX = 72;
+const MAP_PADDING_TOP_PX = 64;
+const MAP_PADDING_BOTTOM_PX = 40;
+const MAP_MIN_SCALE = 3;
+const MAP_MAX_SCALE = 19;
+const DEFAULT_MAP_SCALE = 16;
+
 Page({
   data: {
     order: null,
@@ -21,8 +32,10 @@ Page({
     riderLocation: null,
     addressLocation: null,
     riderMapCenter: null,
-    mapIncludePoints: [],
+    riderMapScale: DEFAULT_MAP_SCALE,
     riderMarkers: [],
+    mapLegendText: '',
+    riderDistanceText: '',
     riderStatusText: '',
     riderUpdatedText: '',
     riderAccuracyText: '',
@@ -80,12 +93,12 @@ Page({
     // address marker when both latitude and longitude are valid numbers.
     const addressLocation = this.normalizeAddressLocation(order.address);
     const riderMarkers = this.buildRiderMarkers(riderLocation, rider, addressLocation, order.address);
-    const mapIncludePoints = riderMarkers.map((marker) => ({ latitude: marker.latitude, longitude: marker.longitude }));
-    const riderMapCenter = riderLocation
-      ? { latitude: riderLocation.latitude, longitude: riderLocation.longitude }
-      : addressLocation
-        ? { latitude: addressLocation.latitude, longitude: addressLocation.longitude }
-        : null;
+    const mapView = this.computeMapView(riderLocation, addressLocation);
+    const distance = riderLocation && addressLocation ? this.distanceMeters(riderLocation, addressLocation) : null;
+    const mapLegendText = [
+      riderLocation ? '红点：骑手' : '',
+      addressLocation ? '蓝点：收货地址' : '',
+    ].filter(Boolean).join(' · ');
     this.setData({
       order: Object.assign({}, order, {
         hint: HINTS[order.status] || '',
@@ -104,9 +117,11 @@ Page({
       }),
       riderLocation,
       addressLocation,
-      riderMapCenter,
-      mapIncludePoints,
+      riderMapCenter: mapView.center,
+      riderMapScale: mapView.scale,
       riderMarkers,
+      mapLegendText,
+      riderDistanceText: this.formatDistance(distance),
       riderStatusText: rider ? (rider.status === 'delivering' ? '骑手配送中' : '骑手已接单') : '',
       riderUpdatedText: riderLocation && riderLocation.updatedAt ? formatTime(riderLocation.updatedAt) : '',
       riderAccuracyText: riderLocation && riderLocation.accuracy != null && riderLocation.accuracy > 0
@@ -120,7 +135,7 @@ Page({
   buildRiderMarkers(location, rider, addressLocation, address) {
     const markers = [];
     if (location) {
-      const riderName = rider && rider.name ? String(rider.name) : '';
+      const riderName = rider && rider.name ? String(rider.name).trim().slice(0, 10) : '';
       // Stable marker id keeps the same marker while polling moves it, so the
       // native map updates in place instead of flickering/rebuilding.
       markers.push({
@@ -128,7 +143,7 @@ Page({
         latitude: location.latitude,
         longitude: location.longitude,
         title: '骑手',
-        iconPath: '/images/ui/location.png',
+        iconPath: '/images/ui/location-rider.png',
         width: 32,
         height: 32,
         callout: {
@@ -148,19 +163,14 @@ Page({
   },
 
   buildAddressMarker(location, address) {
-    const name = address && address.name ? String(address.name).trim() : '';
-    const detail = address && address.detail ? String(address.detail).trim() : '';
-    const parts = ['收货地址'];
-    if (name) parts.push(name);
-    if (detail) parts.push(detail);
-    let content = parts.join(' ');
-    if (content.length > 40) content = `${content.slice(0, 39)}…`;
+    const name = address && address.name ? String(address.name).trim().slice(0, 10) : '';
+    const content = name ? `收货地址 ${name}` : '收货地址';
     return {
       id: 2,
       latitude: location.latitude,
       longitude: location.longitude,
       title: '收货地址',
-      iconPath: '/images/ui/location.png',
+      iconPath: '/images/ui/location-address.png',
       width: 32,
       height: 32,
       callout: {
@@ -199,6 +209,49 @@ Page({
 
   normalizeAddressLocation(address) {
     return this.normalizeCoordinates(address);
+  },
+
+  computeMapView(riderLocation, addressLocation) {
+    if (!riderLocation && !addressLocation) return { center: null, scale: DEFAULT_MAP_SCALE };
+    if (!riderLocation || !addressLocation) {
+      const only = riderLocation || addressLocation;
+      return {
+        center: { latitude: only.latitude, longitude: only.longitude },
+        scale: DEFAULT_MAP_SCALE,
+      };
+    }
+    const center = {
+      latitude: (riderLocation.latitude + addressLocation.latitude) / 2,
+      longitude: (riderLocation.longitude + addressLocation.longitude) / 2,
+    };
+    const latRadians = center.latitude * Math.PI / 180;
+    const latSpanMeters = Math.abs(riderLocation.latitude - addressLocation.latitude) * 111320;
+    const lngSpanMeters = Math.abs(riderLocation.longitude - addressLocation.longitude) * 111320 * Math.abs(Math.cos(latRadians));
+    const usableWidth = Math.max(1, MAP_WIDTH_PX - MAP_PADDING_X_PX * 2);
+    const usableHeight = Math.max(1, MAP_HEIGHT_PX - MAP_PADDING_TOP_PX - MAP_PADDING_BOTTOM_PX);
+    const requiredMetersPerPx = Math.max(lngSpanMeters / usableWidth, latSpanMeters / usableHeight);
+    if (!(requiredMetersPerPx > 0)) return { center, scale: MAP_MAX_SCALE };
+    const baseMetersPerPx = 156543.03392 * Math.max(0.01, Math.abs(Math.cos(latRadians)));
+    const exactScale = Math.log2(baseMetersPerPx / requiredMetersPerPx);
+    const scale = Math.max(MAP_MIN_SCALE, Math.min(MAP_MAX_SCALE, Math.floor(exactScale)));
+    return { center, scale };
+  },
+
+  distanceMeters(from, to) {
+    if (!from || !to) return null;
+    const toRad = (value) => value * Math.PI / 180;
+    const dLat = toRad(to.latitude - from.latitude);
+    const dLng = toRad(to.longitude - from.longitude);
+    const h = Math.sin(dLat / 2) ** 2
+      + Math.cos(toRad(from.latitude)) * Math.cos(toRad(to.latitude)) * Math.sin(dLng / 2) ** 2;
+    const meters = 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+    return Number.isFinite(meters) ? meters : null;
+  },
+
+  formatDistance(meters) {
+    if (meters == null || !Number.isFinite(meters)) return '';
+    if (meters >= 1000) return `距收货地址约 ${(meters / 1000).toFixed(1)} 公里`;
+    return `距收货地址约 ${Math.max(1, Math.round(meters))} 米`;
   },
 
   syncRiderPolling() {
