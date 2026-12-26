@@ -462,10 +462,11 @@ try {
   assert.match(orderDetailWxml, /在地图中打开\/导航/);
   assert.match(orderDetailWxml, /bindtap="openRiderLocation"/);
   assert.ok((orderDetailWxml.match(/<map\b/g) || []).length === 1, '骑手卡片内嵌单个原生 map 组件');
-  assert.match(orderDetailWxml, /wx:if="\{\{riderLocation\}\}" class="rider-map-wrap"/, '无骑手位置时不渲染空地图');
+  assert.match(orderDetailWxml, /wx:if="\{\{riderLocation \|\| addressLocation\}\}" class="rider-map-wrap"/, '有骑手或收货地址坐标时渲染内嵌地图');
   assert.ok(!orderDetailWxml.includes('wx:if="{{riderMapCenter}}"'), '地图节点不随坐标轮询反复销毁重建');
   assert.match(orderDetailWxml, /<map[\s\S]*latitude="\{\{riderMapCenter\.latitude\}\}"[\s\S]*longitude="\{\{riderMapCenter\.longitude\}\}"/);
   assert.match(orderDetailWxml, /markers="\{\{riderMarkers\}\}"/);
+  assert.match(orderDetailWxml, /include-points="\{\{mapIncludePoints\}\}"/);
   assert.ok(orderDetailWxml.includes('骑手位置暂未上报，页面会自动刷新'));
   assert.ok(orderDetailWxml.includes('最后更新：{{riderUpdatedText}}'));
   assert.ok(orderDetailWxml.includes('{{riderAccuracyText}}'));
@@ -509,8 +510,8 @@ try {
   assert.equal(activeOrder.rider.name, orderBRow.rider_name);
   assert.equal(activeOrder.rider.phone, undefined, '不暴露骑手手机号');
   assert.ok(activeOrder.address && activeOrder.address.detail, '订单地址快照包含收货地址');
-  assert.equal(activeOrder.address.latitude, undefined, '订单地址数据无经纬度，仅展示骑手 marker');
-  assert.equal(activeOrder.address.longitude, undefined);
+  assert.equal(activeOrder.address.latitude, null, '旧地址无经纬度时订单快照为空');
+  assert.equal(activeOrder.address.longitude, null);
   assert.ok(activeOrder.riderLocation, '骑手接单后订单详情返回骑手位置');
   assert.ok(Math.abs(activeOrder.riderLocation.latitude - orderBRow.rider_lat) < 1e-9);
   assert.ok(Math.abs(activeOrder.riderLocation.longitude - orderBRow.rider_lng) < 1e-9);
@@ -715,6 +716,133 @@ try {
   } finally {
     if (detail) detail.onUnload();
     if (detail2) detail2.onUnload();
+    app.setSession(riderToken, riderUser);
+  }
+
+  /* ---------- 13. customer order detail: address marker + include-points ---------- */
+  const coordAddress = await api('/api/addresses', {
+    method: 'POST',
+    token: customerToken,
+    body: {
+      name: '王五',
+      phone: '13900000002',
+      detail: '青岛市市南区沿海路9号',
+      latitude: 36.055,
+      longitude: 120.375,
+    },
+  });
+  assert.equal(coordAddress.status, 201, JSON.stringify(coordAddress.data));
+  assert.equal(coordAddress.data.address.latitude, 36.055);
+  assert.equal(coordAddress.data.address.longitude, 120.375);
+
+  const orderF = await createPaidOrder(Object.assign({}, deliveryBody, {
+    addressId: coordAddress.data.address.id,
+    note: '双标记',
+  }));
+  const coordOrderDetail = await api(`/api/orders/${orderF}`, { token: customerToken });
+  assert.equal(coordOrderDetail.status, 200);
+  assert.equal(coordOrderDetail.data.order.address.latitude, 36.055, '下单时快照收货地址纬度');
+  assert.equal(coordOrderDetail.data.order.address.longitude, 120.375, '下单时快照收货地址经度');
+  const otherCoordDetail = await api(`/api/orders/${orderF}`, { token: otherToken });
+  assert.equal(otherCoordDetail.status, 404, '他人不可见订单详情坐标');
+  assert.ok(!JSON.stringify(otherCoordDetail.data).includes('36.055'));
+
+  app.setSession(customerToken, customerLogin.data.user);
+  let detail3;
+  let detail4;
+  try {
+    // No rider yet: address marker still renders on its own.
+    detail3 = page('order-detail');
+    detail3.onLoad({ id: orderF });
+    await wait(250);
+    assert.equal(detail3.data.error, '');
+    assert.equal(detail3.data.riderLocation, null);
+    assert.ok(detail3.data.addressLocation, '解析订单地址坐标');
+    assert.equal(detail3.data.addressLocation.latitude, 36.055);
+    assert.equal(detail3.data.addressLocation.longitude, 120.375);
+    assert.ok(detail3.data.riderMapCenter);
+    assert.equal(detail3.data.riderMapCenter.latitude, 36.055, '只有地址坐标时地图中心取地址');
+    assert.equal(detail3.data.riderMapCenter.longitude, 120.375);
+    assert.deepEqual(detail3.data.mapIncludePoints, [{ latitude: 36.055, longitude: 120.375 }]);
+    assert.equal(detail3.data.riderMarkers.length, 1, '只有地址坐标时仅显示地址 marker');
+    const addressOnlyMarker = detail3.data.riderMarkers[0];
+    assert.equal(addressOnlyMarker.id, 2, '地址 marker 使用独立稳定 id');
+    assert.equal(addressOnlyMarker.title, '收货地址');
+    assert.ok(Math.abs(addressOnlyMarker.latitude - 36.055) < 1e-9);
+    assert.ok(Math.abs(addressOnlyMarker.longitude - 120.375) < 1e-9);
+    assert.match(addressOnlyMarker.callout.content, /收货地址/);
+    assert.match(addressOnlyMarker.callout.content, /王五/);
+    assert.match(addressOnlyMarker.callout.content, /沿海路9号/);
+    assert.equal(addressOnlyMarker.callout.display, 'ALWAYS');
+    assert.equal(detail3.data.riderPolling, false);
+    assert.equal(detail3._pollTimer, null);
+    const callsBeforeNoRider = openLocationCalls.length;
+    await detail3.openRiderLocation();
+    assert.equal(openLocationCalls.length, callsBeforeNoRider, '无骑手位置时不打开地图');
+    assert.ok(log.some((entry) => entry[0] === 'toast' && /骑手位置暂未上报/.test(entry[1])));
+    detail3.onUnload();
+    detail3 = null;
+
+    // Rider accepts and reports a position: both markers + include-points.
+    const acceptedF = await api(`/api/rider/orders/${orderF}/accept`, {
+      method: 'POST',
+      token: freshToken,
+      body: { latitude: 36.06, longitude: 120.38, accuracy: 10 },
+    });
+    assert.equal(acceptedF.status, 200, JSON.stringify(acceptedF.data));
+    detail4 = page('order-detail');
+    detail4.onLoad({ id: orderF });
+    await wait(250);
+    assert.equal(detail4.data.error, '');
+    assert.ok(detail4.data.riderLocation);
+    assert.ok(detail4.data.addressLocation);
+    assert.equal(detail4.data.riderMarkers.length, 2, '同时生成骑手与收货地址 marker');
+    const riderMarkerF = detail4.data.riderMarkers.find((marker) => marker.id === 1);
+    const addressMarkerF = detail4.data.riderMarkers.find((marker) => marker.id === 2);
+    assert.ok(riderMarkerF && addressMarkerF);
+    assert.ok(Math.abs(riderMarkerF.latitude - 36.06) < 1e-9);
+    assert.ok(Math.abs(riderMarkerF.longitude - 120.38) < 1e-9);
+    assert.match(riderMarkerF.callout.content, /骑手/);
+    assert.ok(Math.abs(addressMarkerF.latitude - 36.055) < 1e-9);
+    assert.ok(Math.abs(addressMarkerF.longitude - 120.375) < 1e-9);
+    assert.match(addressMarkerF.callout.content, /收货地址/);
+    assert.equal(detail4.data.mapIncludePoints.length, 2, 'include-points 包含两个坐标点');
+    assert.deepEqual(
+      detail4.data.mapIncludePoints.map((point) => [point.latitude, point.longitude]),
+      [[36.06, 120.38], [36.055, 120.375]],
+    );
+    assert.ok(Math.abs(detail4.data.riderMapCenter.latitude - 36.06) < 1e-9);
+    assert.match(detail4.data.riderUpdatedText, /\d{2}-\d{2} \d{2}:\d{2}/);
+    assert.match(detail4.data.riderAccuracyText, /10 米/);
+    assert.equal(detail4.data.riderPolling, true);
+
+    // Polling moves the rider marker while the address marker stays visible.
+    const movedF = await api('/api/rider/location', {
+      method: 'POST',
+      token: freshToken,
+      body: { orderId: orderF, latitude: 36.065, longitude: 120.385, accuracy: 7 },
+    });
+    assert.equal(movedF.status, 200);
+    await detail4.pollRiderLocation();
+    assert.equal(detail4.data.riderMarkers.length, 2, '轮询后仍同时保留两个 marker');
+    const movedRiderMarker = detail4.data.riderMarkers.find((marker) => marker.id === 1);
+    const keptAddressMarker = detail4.data.riderMarkers.find((marker) => marker.id === 2);
+    assert.ok(Math.abs(movedRiderMarker.latitude - 36.065) < 1e-9);
+    assert.ok(Math.abs(movedRiderMarker.longitude - 120.385) < 1e-9);
+    assert.ok(Math.abs(keptAddressMarker.latitude - 36.055) < 1e-9);
+    assert.equal(detail4.data.mapIncludePoints.length, 2);
+    assert.ok(Math.abs(detail4.data.mapIncludePoints[0].latitude - 36.065) < 1e-9, 'include-points 随骑手位置更新');
+    assert.ok(Math.abs(detail4.data.mapIncludePoints[1].latitude - 36.055) < 1e-9, 'include-points 保留收货地址');
+    assert.ok(Math.abs(detail4.data.riderMapCenter.latitude - 36.065) < 1e-9);
+    assert.match(detail4.data.riderAccuracyText, /7 米/);
+    const callsBeforeNavF = openLocationCalls.length;
+    await detail4.openRiderLocation();
+    assert.equal(openLocationCalls.length, callsBeforeNavF + 1);
+    assert.ok(Math.abs(openLocationCalls.at(-1).latitude - 36.065) < 1e-9, '导航仍指向骑手最新位置');
+    assert.ok(Math.abs(openLocationCalls.at(-1).longitude - 120.385) < 1e-9);
+  } finally {
+    if (detail3) detail3.onUnload();
+    if (detail4) detail4.onUnload();
     app.setSession(riderToken, riderUser);
   }
 

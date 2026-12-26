@@ -6,12 +6,21 @@ const {
 } = require('../../utils/private-api');
 const { getPrivacySetting } = require('../../utils/wechat-auth');
 
+function normalizeCoordinates(source) {
+  if (!source || source.latitude === undefined || source.latitude === null || source.longitude === undefined || source.longitude === null) return null;
+  const latitude = Number(source.latitude);
+  const longitude = Number(source.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+}
+
 Page({
   data: {
     addresses: [],
     loading: true,
     editing: false,
-    form: { name: '', phone: '', detail: '' },
+    form: { name: '', phone: '', detail: '', latitude: null, longitude: null },
     saving: false,
     locating: false,
     selectMode: false,
@@ -75,7 +84,7 @@ Page({
     wx.navigateBack();
   },
 
-  startAdd() { this.setData({ editing: true, form: { name: '', phone: '', detail: '' } }); },
+  startAdd() { this.setData({ editing: true, form: { name: '', phone: '', detail: '', latitude: null, longitude: null } }); },
   startAddWithLocation() {
     const user = getApp().globalData.user || {};
     this.setData({
@@ -84,6 +93,8 @@ Page({
         name: user.nickname && user.nickname !== '微信用户' && user.nickname !== '未授权' ? user.nickname : '',
         phone: isMobilePhone(user.phone) ? user.phone : '',
         detail: '',
+        latitude: null,
+        longitude: null,
       },
     });
     this.useCurrentLocation();
@@ -131,7 +142,13 @@ Page({
   applyPlace(place) {
     if (!place) return; // 用户取消
     const detail = placeToDetail(place);
-    this.setData({ editing: true, 'form.detail': detail || this.data.form.detail });
+    const coords = normalizeCoordinates(place);
+    this.setData({
+      editing: true,
+      'form.detail': detail || this.data.form.detail,
+      'form.latitude': coords ? coords.latitude : null,
+      'form.longitude': coords ? coords.longitude : null,
+    });
     toast(detail ? '已填入所选位置，请确认后保存' : '未获取到地址文案，请手动填写');
   },
 
@@ -141,7 +158,13 @@ Page({
       if (!res) return; // 用户取消
       this.setData({
         editing: true,
-        form: { name: res.name, phone: isMobilePhone(res.phone) ? res.phone : '', detail: res.detail },
+        form: {
+          name: res.name,
+          phone: isMobilePhone(res.phone) ? res.phone : '',
+          detail: res.detail,
+          latitude: null,
+          longitude: null,
+        },
       });
       toast(isMobilePhone(res.phone) ? '已填入微信地址，请确认后保存' : '已填入地址，请补全 11 位手机号后保存');
     } catch (error) {
@@ -151,9 +174,20 @@ Page({
 
   async save() {
     if (!isMobilePhone(this.data.form.phone)) return toast('请提供有效的 11 位手机号');
+    const form = this.data.form;
+    const coords = normalizeCoordinates(form);
     this.setData({ saving: true });
     try {
-      const data = await request('/api/addresses', { method: 'POST', data: this.data.form });
+      const data = await request('/api/addresses', {
+        method: 'POST',
+        data: {
+          name: form.name,
+          phone: form.phone,
+          detail: form.detail,
+          latitude: coords ? coords.latitude : null,
+          longitude: coords ? coords.longitude : null,
+        },
+      });
       this.setData({ editing: false, saving: false });
       toast('地址已保存');
       await this.load();

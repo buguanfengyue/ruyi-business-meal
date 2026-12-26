@@ -65,8 +65,56 @@ try {
   assert.equal(badAddress.status, 400);
   const address = await request('/api/addresses', { token, ...post({ name: '张三', phone: '15805320100', detail: '测试路 1 号' }) });
   assert.equal(address.status, 201);
+  assert.equal(address.body.address.latitude, null, '未选点时地址坐标为空的旧数据兼容');
+  assert.equal(address.body.address.longitude, null);
   const addresses = await request('/api/addresses', { token });
   assert.equal(addresses.body.total, 1);
+  assert.equal(addresses.body.addresses[0].latitude, null);
+  assert.equal(addresses.body.addresses[0].longitude, null);
+
+  const badCoords = await request('/api/addresses', { token, ...post({ name: '张三', phone: '15805320100', detail: '测试路 1 号', latitude: 91, longitude: 120 }) });
+  assert.equal(badCoords.status, 400);
+  assert.equal(badCoords.body.error.code, 'INVALID_ADDRESS_COORDINATES');
+  const halfCoords = await request(`/api/addresses/${address.body.address.id}`, {
+    token,
+    method: 'PUT',
+    body: JSON.stringify({ latitude: 36.066 }),
+  });
+  assert.equal(halfCoords.status, 400);
+  assert.equal(halfCoords.body.error.code, 'INVALID_ADDRESS_COORDINATES');
+  // PUT can update only coordinates while keeping the existing contact fields.
+  const located = await request(`/api/addresses/${address.body.address.id}`, {
+    token,
+    method: 'PUT',
+    body: JSON.stringify({ latitude: 36.066, longitude: 120.382 }),
+  });
+  assert.equal(located.status, 200);
+  assert.equal(located.body.address.name, '张三');
+  assert.equal(located.body.address.phone, '15805320100');
+  assert.equal(located.body.address.detail, '测试路 1 号');
+  assert.equal(located.body.address.latitude, 36.066);
+  assert.equal(located.body.address.longitude, 120.382);
+  const reread = await request('/api/addresses', { token });
+  assert.equal(reread.body.addresses[0].latitude, 36.066);
+  assert.equal(reread.body.addresses[0].longitude, 120.382);
+  // Creating with coordinates also works and coordinates can be cleared again.
+  const withCoords = await request('/api/addresses', {
+    token,
+    ...post({ name: '李四', phone: '15805320100', detail: '测试路 2 号', latitude: 36.07, longitude: 120.39 }),
+  });
+  assert.equal(withCoords.status, 201);
+  assert.equal(withCoords.body.address.latitude, 36.07);
+  assert.equal(withCoords.body.address.longitude, 120.39);
+  const cleared = await request(`/api/addresses/${withCoords.body.address.id}`, {
+    token,
+    method: 'PUT',
+    body: JSON.stringify({ latitude: null, longitude: null }),
+  });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.address.latitude, null);
+  assert.equal(cleared.body.address.longitude, null);
+  const deleteSecond = await request(`/api/addresses/${withCoords.body.address.id}`, { token, method: 'DELETE' });
+  assert.equal(deleteSecond.status, 200);
 
   const coupons = await request('/api/coupons', { token });
   assert.equal(coupons.body.total, 2);
@@ -94,8 +142,23 @@ try {
   const orderId = order.body.order.id;
   assert.equal(order.body.order.totals.total, 121.32);
   assert.equal(order.body.order.address.detail, '测试路 1 号');
+  assert.equal(order.body.order.address.latitude, 36.066, '下单时地址经纬度快照到订单');
+  assert.equal(order.body.order.address.longitude, 120.382);
   assert.equal(order.body.order.statusText, '待支付');
   assert.equal(order.body.order.userId, undefined);
+  const ownerDetail = await request(`/api/orders/${orderId}`, { token });
+  assert.equal(ownerDetail.status, 200);
+  assert.equal(ownerDetail.body.order.address.latitude, 36.066);
+  assert.equal(ownerDetail.body.order.address.longitude, 120.382);
+  // Updating the address afterwards must not change the order snapshot.
+  await request(`/api/addresses/${address.body.address.id}`, {
+    token,
+    method: 'PUT',
+    body: JSON.stringify({ latitude: 36.1, longitude: 120.4 }),
+  });
+  const snapshotDetail = await request(`/api/orders/${orderId}`, { token });
+  assert.equal(snapshotDetail.body.order.address.latitude, 36.066);
+  assert.equal(snapshotDetail.body.order.address.longitude, 120.382);
 
   const reuse = await request('/api/cart/quote', { token, ...post({ items, couponId: couponA.id }) });
   assert.equal(reuse.body.error.code, 'COUPON_UNAVAILABLE');
@@ -133,6 +196,10 @@ try {
   assert.equal(friend.body.user.availableCoupons, 1);
   assert.equal(friend.body.user.member.level, 0, '未绑定手机号不是会员');
   const friendToken = friend.body.session.token;
+  const otherOrder = await request(`/api/orders/${orderId}`, { token: friendToken });
+  assert.equal(otherOrder.status, 404, '订单详情仅订单本人可见');
+  assert.ok(!JSON.stringify(otherOrder.body).includes('36.066'));
+  assert.equal((await request('/api/orders', { token: friendToken })).body.total, 0);
   const invite = await request('/api/invite', { token });
   assert.equal(invite.body.invited.length, 1);
   assert.equal((await request('/api/me', { token })).body.user.availableCoupons, 3);

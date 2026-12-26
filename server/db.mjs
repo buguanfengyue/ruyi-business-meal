@@ -202,6 +202,12 @@ const MIGRATIONS = [
   );
   CREATE INDEX rider_locations_order ON rider_locations(order_id, created_at);
   `,
+  // Optional GCJ-02 coordinates for saved delivery addresses. NULL means
+  // legacy rows (e.g. imported from WeChat) that have no map coordinates.
+  `
+  ALTER TABLE addresses ADD COLUMN latitude REAL;
+  ALTER TABLE addresses ADD COLUMN longitude REAL;
+  `,
 ];
 
 // node:sqlite rejects unknown names, undefined and booleans. Bind exactly the

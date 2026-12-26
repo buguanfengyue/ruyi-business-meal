@@ -19,7 +19,9 @@ Page({
     busy: false,
     paying: false,
     riderLocation: null,
+    addressLocation: null,
     riderMapCenter: null,
+    mapIncludePoints: [],
     riderMarkers: [],
     riderStatusText: '',
     riderUpdatedText: '',
@@ -74,12 +76,16 @@ Page({
     const total = Number(order.totals.total) || 0;
     const rider = order.rider || null;
     const riderLocation = rider ? this.normalizeRiderLocation(order.riderLocation) : null;
-    // The order's address snapshot only stores id/name/phone/detail (no
-    // latitude/longitude), so only the rider marker is shown for now.
+    // Historical orders may not have address coordinates; only show the
+    // address marker when both latitude and longitude are valid numbers.
+    const addressLocation = this.normalizeAddressLocation(order.address);
+    const riderMarkers = this.buildRiderMarkers(riderLocation, rider, addressLocation, order.address);
+    const mapIncludePoints = riderMarkers.map((marker) => ({ latitude: marker.latitude, longitude: marker.longitude }));
     const riderMapCenter = riderLocation
       ? { latitude: riderLocation.latitude, longitude: riderLocation.longitude }
-      : null;
-    const riderMarkers = riderLocation ? this.buildRiderMarkers(riderLocation, rider) : [];
+      : addressLocation
+        ? { latitude: addressLocation.latitude, longitude: addressLocation.longitude }
+        : null;
     this.setData({
       order: Object.assign({}, order, {
         hint: HINTS[order.status] || '',
@@ -97,7 +103,9 @@ Page({
         zeroPay: total === 0,
       }),
       riderLocation,
+      addressLocation,
       riderMapCenter,
+      mapIncludePoints,
       riderMarkers,
       riderStatusText: rider ? (rider.status === 'delivering' ? '骑手配送中' : '骑手已接单') : '',
       riderUpdatedText: riderLocation && riderLocation.updatedAt ? formatTime(riderLocation.updatedAt) : '',
@@ -109,45 +117,88 @@ Page({
     this.syncRiderPolling();
   },
 
-  buildRiderMarkers(location, rider) {
-    if (!location) return [];
-    const riderName = rider && rider.name ? String(rider.name) : '';
-    // Stable marker id keeps the same marker while polling moves it, so the
-    // native map updates in place instead of flickering/rebuilding.
-    return [{
-      id: 1,
+  buildRiderMarkers(location, rider, addressLocation, address) {
+    const markers = [];
+    if (location) {
+      const riderName = rider && rider.name ? String(rider.name) : '';
+      // Stable marker id keeps the same marker while polling moves it, so the
+      // native map updates in place instead of flickering/rebuilding.
+      markers.push({
+        id: 1,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        title: '骑手',
+        iconPath: '/images/ui/location.png',
+        width: 32,
+        height: 32,
+        callout: {
+          content: riderName ? `骑手 ${riderName}` : '骑手',
+          color: '#ffffff',
+          fontSize: 12,
+          borderRadius: 8,
+          bgColor: '#d91e26',
+          padding: 6,
+          display: 'ALWAYS',
+          textAlign: 'center',
+        },
+      });
+    }
+    if (addressLocation) markers.push(this.buildAddressMarker(addressLocation, address));
+    return markers;
+  },
+
+  buildAddressMarker(location, address) {
+    const name = address && address.name ? String(address.name).trim() : '';
+    const detail = address && address.detail ? String(address.detail).trim() : '';
+    const parts = ['收货地址'];
+    if (name) parts.push(name);
+    if (detail) parts.push(detail);
+    let content = parts.join(' ');
+    if (content.length > 40) content = `${content.slice(0, 39)}…`;
+    return {
+      id: 2,
       latitude: location.latitude,
       longitude: location.longitude,
-      title: '骑手',
+      title: '收货地址',
       iconPath: '/images/ui/location.png',
       width: 32,
       height: 32,
       callout: {
-        content: riderName ? `骑手 ${riderName}` : '骑手',
+        content,
         color: '#ffffff',
         fontSize: 12,
         borderRadius: 8,
-        bgColor: '#d91e26',
+        bgColor: '#1f6feb',
         padding: 6,
         display: 'ALWAYS',
         textAlign: 'center',
       },
-    }];
+    };
+  },
+
+  normalizeCoordinates(source) {
+    if (!source || source.latitude === undefined || source.latitude === null || source.longitude === undefined || source.longitude === null) return null;
+    const latitude = Number(source.latitude);
+    const longitude = Number(source.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+    return { latitude, longitude };
   },
 
   normalizeRiderLocation(loc) {
-    if (!loc || loc.latitude === undefined || loc.latitude === null || loc.longitude === undefined || loc.longitude === null) return null;
-    const latitude = Number(loc.latitude);
-    const longitude = Number(loc.longitude);
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+    const coords = this.normalizeCoordinates(loc);
+    if (!coords) return null;
     const accuracy = Number(loc.accuracy);
     return {
-      latitude,
-      longitude,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
       accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
       updatedAt: loc.updatedAt || '',
     };
+  },
+
+  normalizeAddressLocation(address) {
+    return this.normalizeCoordinates(address);
   },
 
   syncRiderPolling() {

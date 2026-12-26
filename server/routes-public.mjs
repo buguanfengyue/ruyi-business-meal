@@ -166,6 +166,9 @@ export function registerPublicRoutes(router, { db, config, services, auth, payme
     return { addresses, total: addresses.length };
   });
   router.post('/api/addresses', async ({ req }) => ({ status: 201, address: services.createAddress(currentUser(req, { required: true }).id, await readJson(req)) }));
+  router.put('/api/addresses/:id', async ({ req, params }) => ({
+    address: services.updateAddress(currentUser(req, { required: true }).id, params.id, await readJson(req)),
+  }));
   router.del('/api/addresses/:id', ({ req, params }) => {
     services.deleteAddress(currentUser(req, { required: true }).id, params.id);
     return {};

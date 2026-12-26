@@ -269,7 +269,38 @@ export function createServices({ db, config }) {
   }
 
   /* ---------- addresses ---------- */
-  const presentAddress = (row) => ({ id: row.id, name: row.name, phone: row.phone, detail: row.detail });
+  const presentAddress = (row) => ({
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    detail: row.detail,
+    latitude: row.latitude == null ? null : row.latitude,
+    longitude: row.longitude == null ? null : row.longitude,
+  });
+  function parseCoordinate(value) {
+    if (value === undefined || value === null) return null;
+    if (typeof value === 'string' && !value.trim()) return null;
+    if (typeof value !== 'number' && typeof value !== 'string') return NaN;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : NaN;
+  }
+  function parseAddressCoordinates(body, current = {}) {
+    const hasLat = Object.prototype.hasOwnProperty.call(body, 'latitude');
+    const hasLng = Object.prototype.hasOwnProperty.call(body, 'longitude');
+    if (!hasLat && !hasLng) {
+      return current.latitude != null && current.longitude != null
+        ? { latitude: Number(current.latitude), longitude: Number(current.longitude) }
+        : { latitude: null, longitude: null };
+    }
+    const latitude = parseCoordinate(body.latitude);
+    const longitude = parseCoordinate(body.longitude);
+    if (latitude === null && longitude === null) return { latitude: null, longitude: null };
+    if (latitude === null || longitude === null || Number.isNaN(latitude) || Number.isNaN(longitude)
+      || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      throw httpError(400, 'INVALID_ADDRESS_COORDINATES', '地址经纬度格式不正确');
+    }
+    return { latitude, longitude };
+  }
   const listAddresses = (userId) => db.all('SELECT * FROM addresses WHERE user_id = :userId ORDER BY created_at', { userId }).map(presentAddress);
   function createAddress(userId, body) {
     const name = str(body.name, 40);
@@ -278,10 +309,30 @@ export function createServices({ db, config }) {
     if (!name || name.length > 20) throw httpError(400, 'INVALID_ADDRESS_NAME', '联系人不能为空且不超过 20 个字符');
     if (!phone) throw httpError(400, 'INVALID_PHONE', '请提供有效的 11 位手机号');
     if (!detail || detail.length > 100) throw httpError(400, 'INVALID_ADDRESS_DETAIL', '详细地址不能为空且不超过 100 个字符');
+    const coords = parseAddressCoordinates(body);
     if (db.one('SELECT COUNT(*) AS n FROM addresses WHERE user_id = :userId', { userId }).n >= 20) throw httpError(400, 'TOO_MANY_ADDRESSES', '最多保存 20 个地址');
     const id = shortId('addr_', 8);
-    db.run('INSERT INTO addresses (id, user_id, name, phone, detail, created_at) VALUES (:id, :userId, :name, :phone, :detail, :now)', { id, userId, name, phone, detail, now: nowIso() });
+    db.run(`INSERT INTO addresses (id, user_id, name, phone, detail, latitude, longitude, created_at)
+        VALUES (:id, :userId, :name, :phone, :detail, :latitude, :longitude, :now)`, {
+      id, userId, name, phone, detail, latitude: coords.latitude, longitude: coords.longitude, now: nowIso(),
+    });
     return presentAddress(db.one('SELECT * FROM addresses WHERE id = :id', { id }));
+  }
+  function updateAddress(userId, id, body) {
+    const existing = db.one('SELECT * FROM addresses WHERE id = :id AND user_id = :userId', { id, userId });
+    if (!existing) throw httpError(404, 'ADDRESS_NOT_FOUND', '地址不存在');
+    const name = body.name === undefined ? existing.name : str(body.name, 40);
+    const phone = body.phone === undefined ? existing.phone : validPhone(body.phone);
+    const detail = body.detail === undefined ? existing.detail : str(body.detail, 200);
+    if (!name || name.length > 20) throw httpError(400, 'INVALID_ADDRESS_NAME', '联系人不能为空且不超过 20 个字符');
+    if (!phone) throw httpError(400, 'INVALID_PHONE', '请提供有效的 11 位手机号');
+    if (!detail || detail.length > 100) throw httpError(400, 'INVALID_ADDRESS_DETAIL', '详细地址不能为空且不超过 100 个字符');
+    const coords = parseAddressCoordinates(body, existing);
+    db.run(`UPDATE addresses SET name = :name, phone = :phone, detail = :detail,
+        latitude = :latitude, longitude = :longitude WHERE id = :id AND user_id = :userId`, {
+      id, userId, name, phone, detail, latitude: coords.latitude, longitude: coords.longitude,
+    });
+    return presentAddress(db.one('SELECT * FROM addresses WHERE id = :id AND user_id = :userId', { id, userId }));
   }
   function deleteAddress(userId, id) {
     const result = db.run('DELETE FROM addresses WHERE id = :id AND user_id = :userId', { id, userId });
@@ -764,7 +815,7 @@ export function createServices({ db, config }) {
     getUser, defaultNickname, createUser, updateUser, deleteUser, presentUser, memberInfo,
     couponStatus, presentCoupon, issueCoupon, listCoupons, giftCoupon, redeemCoupon,
     calculateQuote, presentQuote,
-    listAddresses, createAddress, deleteAddress,
+    listAddresses, createAddress, updateAddress, deleteAddress,
     presentOrder, getOrderRow, getOwnOrderRow, createOrder, listUserOrders, markOrderPaid, transitionOrder, cancelOrder, setRefundStatus, expiredUnpaidOrders, logPaymentEvent, pointsRecords,
     recordInvitation, partnerSummary,
     dashboard, adminListOrders, listCustomers, salesReport, dailyReport, couponSummary,
