@@ -59,16 +59,14 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于骑手配送实时定位与当前位置展示"
+      "desc": "用于骑手配送定位与当前位置展示"
     }
   },
   "requiredPrivateInfos": [
     "chooseAddress",
     "chooseLocation",
     "choosePoi",
-    "getLocation",
-    "startLocationUpdate",
-    "onLocationChange"
+    "getLocation"
   ],
   "style": "v2",
   "sitemapLocation": "sitemap.json"

@@ -26,7 +26,7 @@ npm run dev
 | `npm run admin:password -- boss` | 重置管理员密码 |
 | `npm run db:backup` | 在线备份数据库到 `data/backups/` |
 | `npm test` | 全部冒烟测试（顾客链路、商户端、持久化、微信登录与支付 v3） |
-| `npm run test:rider` | 骑手端与实时定位冒烟测试（mock `wx.getLocation` / 持续定位 / 拒绝授权） |
+| `npm run test:rider` | 骑手端与定位轮询冒烟测试（mock `wx.getLocation` / 定时轮询 / 拒绝授权） |
 
 代码结构：`server/config.mjs` 配置校验 · `db.mjs` 表结构与迁移 · `services.mjs` 业务逻辑 · `routes-public.mjs` 顾客接口 · `admin.mjs` 商户接口 · `wechat-auth.mjs` 微信登录 · `wechat-pay.mjs` 微信支付 v3 · `app.mjs` 组装、安全头、定时任务。
 
@@ -63,7 +63,7 @@ npm run dev
 | POST | `/api/rider/orders/:id/accept` · `/pickup` · `/deliver` | 接单 / 取餐 / 送达；请求需携带当前定位（或骑手最近 10 分钟内有上报定位） |
 | POST | `/api/rider/location` | 上报骑手当前位置（gcj02），更新 `riders` 最新定位与进行中订单的配送位置/轨迹 |
 
-骑手端小程序页面为 `miniprogram/pages/rider`（「我的」页入口），配送中通过 `wx.startLocationUpdate` + `wx.onLocationChange` 持续定位并按节流上报，离开页面/全部送达后停止监听。微信后台接口权限申请、《用户隐私保护指引》「位置信息」补填与 `requiredPrivateInfos` 核对见 [docs/rider-location-application.md](docs/rider-location-application.md)。
+骑手端小程序页面为 `miniprogram/pages/rider`（「我的」页入口）。由于微信持续定位接口 `wx.startLocationUpdate` / `wx.onLocationChange` 暂未申请下来，当前代码与 `app.json` 已移除这两个接口，配送中改用 `wx.getLocation` 每 9 秒轮询一次并上报，离开页面/全部送达后清除定时器。微信后台接口权限申请、《用户隐私保护指引》「位置信息」补填与 `requiredPrivateInfos` 核对见 [docs/rider-location-application.md](docs/rider-location-application.md)。
 
 ### 商户接口（`Authorization: Bearer <管理员 token>`）
 

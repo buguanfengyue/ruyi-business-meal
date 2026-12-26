@@ -2,7 +2,8 @@
  * 微信「隐私接口」统一封装：
  * - chooseAddress / chooseLocation / choosePoi（地址与选点）
  * - getLocation（当前位置，type 固定 gcj02）
- * - startLocationUpdate + onLocationChange（骑手配送中的持续实时定位）
+ *
+ * 持续定位相关接口暂未申请开通，骑手端改为定时轮询 getLocation 获取当前位置。
  *
  * 约定：每个方法返回 Promise，
  * - 成功：resolve 标准化后的结果；
@@ -97,97 +98,9 @@ function getCurrentLocation(options = {}) {
   }, options, { type: 'gcj02' });
   return call('getLocation', params, {
     denied: '未授权位置信息，请在小程序设置中开启位置权限后重试',
-    unsupported: '当前微信版本或小程序未开通实时定位接口',
+    unsupported: '当前微信版本或小程序未开通定位接口',
     failed: '获取当前位置失败，请稍后重试',
   }, normalizeLocation);
-}
-
-/**
- * 开启持续实时定位：wx.startLocationUpdate({ type: 'gcj02' }) + wx.onLocationChange。
- * 返回 { stop }，stop() 会移除监听并调用 wx.stopLocationUpdate，可重复调用。
- * 官方文档要求：需用户授权 scope.userLocation，且页面销毁/离开时必须停止监听。
- */
-function startLocationTracking(onChange, options = {}) {
-  const labels = {
-    denied: '未授权位置信息，请在小程序设置中开启位置权限后重试',
-    unsupported: '当前微信版本或小程序不支持持续实时定位',
-    failed: '开启实时定位失败，请稍后重试',
-  };
-  return new Promise((resolve, reject) => {
-    if (typeof onChange !== 'function') {
-      const error = new Error('缺少实时定位回调');
-      error.code = 'failed';
-      reject(error);
-      return;
-    }
-    if (typeof wx.startLocationUpdate !== 'function' || typeof wx.onLocationChange !== 'function') {
-      const error = new Error(labels.unsupported);
-      error.code = 'unsupported';
-      reject(error);
-      return;
-    }
-    let stopped = false;
-    const listener = (res) => {
-      if (stopped) return;
-      try {
-        onChange(normalizeLocation(res));
-      } catch (_) {
-        // 业务回调异常不应中断定位监听。
-      }
-    };
-    const removeListener = () => {
-      if (typeof wx.offLocationChange === 'function') {
-        try { wx.offLocationChange(listener); } catch (_) { /* ignore */ }
-      }
-    };
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      removeListener();
-      if (typeof wx.stopLocationUpdate === 'function') {
-        try {
-          wx.stopLocationUpdate({ fail: () => {} });
-        } catch (_) { /* ignore */ }
-      }
-    };
-    try {
-      wx.onLocationChange(listener);
-    } catch (err) {
-      reject(toError(err, labels));
-      return;
-    }
-    const startOptions = Object.assign({}, options, {
-      type: 'gcj02',
-      success: () => {
-        if (stopped) {
-          if (typeof wx.stopLocationUpdate === 'function') {
-            try { wx.stopLocationUpdate({ fail: () => {} }); } catch (_) { /* ignore */ }
-          }
-          return;
-        }
-        resolve({ stop });
-      },
-      fail: (err) => {
-        removeListener();
-        stopped = true;
-        if (CANCEL_RE.test((err && err.errMsg) || '')) {
-          const error = new Error('已取消定位授权');
-          error.code = 'denied';
-          error.raw = err;
-          reject(error);
-          return;
-        }
-        reject(toError(err, labels));
-      },
-    });
-    try {
-      wx.startLocationUpdate(startOptions);
-    } catch (err) {
-      removeListener();
-      stopped = true;
-      reject(toError(err, labels));
-    }
-  });
 }
 
 const normalizePlace = (res) => ({
@@ -229,4 +142,4 @@ function placeToDetail(place) {
   return [place.address, place.name].filter(Boolean).join(' ').trim().slice(0, 100);
 }
 
-module.exports = { chooseWechatAddress, getCurrentLocation, startLocationTracking, chooseLocation, choosePoi, placeToDetail };
+module.exports = { chooseWechatAddress, getCurrentLocation, chooseLocation, choosePoi, placeToDetail };

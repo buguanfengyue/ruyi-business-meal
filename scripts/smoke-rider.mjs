@@ -1,7 +1,7 @@
-// Rider workbench + realtime location smoke test.
-// Runs the mini-program page logic against a live in-memory API with stubbed
-// wx.getLocation / startLocationUpdate / onLocationChange, covering success,
-// denial, cancel, unsupported, privacy popup, accept/pickup/deliver and stop.
+// Rider workbench + location polling smoke test.
+// Runs the mini-program page logic against a live in-memory API with a stubbed
+// wx.getLocation, covering polling, overlap skipping, manual refresh, failure
+// tolerance, privacy popup, accept/pickup/deliver and timer cleanup.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,11 +43,10 @@ let currentLocation = {
   horizontalAccuracy: 8,
 };
 const getLocationCalls = [];
-const startLocationCalls = [];
-const stopLocationCalls = [];
 const openLocationCalls = [];
 let openLocationMode = 'ok';
-let locationListeners = [];
+let locationPending = false;
+let pendingLocation = null;
 
 function failLocation() {
   if (locationMode === 'denied') return { errMsg: 'getLocation:fail auth deny', errno: 112 };
@@ -85,25 +84,15 @@ globalThis.wx = {
   openPrivacyContract: () => {},
   getLocation: (options) => {
     getLocationCalls.push({ type: options.type, isHighAccuracy: options.isHighAccuracy, highAccuracyExpireTime: options.highAccuracyExpireTime });
+    if (locationPending) {
+      pendingLocation = options;
+      return;
+    }
     if (locationMode === 'ok') {
       options.success(Object.assign({}, currentLocation));
       return;
     }
     options.fail(failLocation());
-  },
-  startLocationUpdate: (options) => {
-    startLocationCalls.push({ type: options.type });
-    if (locationMode === 'ok') {
-      if (options.success) options.success({});
-      return;
-    }
-    options.fail(failLocation());
-  },
-  onLocationChange: (listener) => { locationListeners.push(listener); },
-  offLocationChange: (listener) => { locationListeners = locationListeners.filter((item) => item !== listener); },
-  stopLocationUpdate: (options) => {
-    stopLocationCalls.push(Date.now());
-    if (options && options.success) options.success({});
   },
   openLocation: (options) => {
     openLocationCalls.push({
@@ -170,8 +159,11 @@ try {
   const appJson = JSON.parse(fs.readFileSync(path.join(mpRoot, 'app.json'), 'utf8'));
   assert.ok(appJson.pages.includes('pages/rider/rider'), 'app.json 注册骑手端页面');
   assert.equal(appJson.__usePrivacyCheck__, true, '保留隐私检查开关');
-  for (const name of ['chooseAddress', 'chooseLocation', 'choosePoi', 'getLocation', 'startLocationUpdate', 'onLocationChange']) {
+  for (const name of ['chooseAddress', 'chooseLocation', 'choosePoi', 'getLocation']) {
     assert.ok(appJson.requiredPrivateInfos.includes(name), `requiredPrivateInfos 应包含 ${name}`);
+  }
+  for (const name of ['startLocationUpdate', 'onLocationChange', 'startLocationUpdateBackground']) {
+    assert.ok(!appJson.requiredPrivateInfos.includes(name), `requiredPrivateInfos 不应包含未申请下来的 ${name}`);
   }
   assert.ok(!appJson.requiredPrivateInfos.includes('getFuzzyLocation'), 'getLocation 与 getFuzzyLocation 互斥，不能同时声明');
   const locationDesc = appJson.permission && appJson.permission['scope.userLocation'] && appJson.permission['scope.userLocation'].desc;
@@ -188,10 +180,34 @@ try {
   assert.ok(riderWxml.includes('wx:for="{{scopes}}"'));
   assert.ok(riderWxss.length > 0);
   assert.match(riderJsSource, /handlePrivacyRequest/);
-  assert.match(riderJsSource, /startLocationTracking/);
-  assert.ok(!fs.readFileSync(path.join(mpRoot, 'utils/private-api.js'), 'utf8').includes('wx.getFuzzyLocation'));
+  assert.match(riderJsSource, /setInterval/);
+  assert.match(riderJsSource, /clearInterval/);
+  const riderPollMatch = riderJsSource.match(/const POLL_INTERVAL_MS = (\d+);/);
+  assert.ok(riderPollMatch && Number(riderPollMatch[1]) >= 8000 && Number(riderPollMatch[1]) <= 10000, '骑手端轮询间隔应在 8-10 秒');
+  assert.match(riderJsSource, /开通 getLocation 位置接口/);
+  const privateApiSource = fs.readFileSync(path.join(mpRoot, 'utils/private-api.js'), 'utf8');
+  assert.ok(!privateApiSource.includes('wx.getFuzzyLocation'));
+  // 上传的小程序代码（js/wxml/json/wxss）中彻底移除持续定位接口及封装。
+  const forbiddenStrings = ['startLocationUpdate', 'onLocationChange', 'stopLocationUpdate', 'offLocationChange', 'startLocationTracking'];
+  function walk(dir) {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walk(full));
+      else if (/\.(js|json|wxml|wxss)$/.test(entry.name)) out.push(full);
+    }
+    return out;
+  }
+  const mpCodeFiles = walk(mpRoot);
+  assert.ok(mpCodeFiles.some((file) => file.endsWith(path.join('pages', 'rider', 'rider.js'))));
+  for (const file of mpCodeFiles) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const term of forbiddenStrings) {
+      assert.ok(!source.includes(term), `${path.relative(mpRoot, file)} 不应包含 ${term}`);
+    }
+  }
 
-  /* ---------- 2. private-api wrappers: getLocation / tracking ---------- */
+  /* ---------- 2. private-api wrappers: getLocation only ---------- */
   locationMode = 'ok';
   const one = await privateApi.getCurrentLocation();
   assert.equal(one.latitude, 36.067);
@@ -212,24 +228,11 @@ try {
   wx.getLocation = savedGetLocation;
 
   locationMode = 'ok';
-  const changes = [];
-  const handle = await privateApi.startLocationTracking((res) => changes.push(res), { type: 'gcj02' });
-  assert.equal(startLocationCalls.at(-1).type, 'gcj02');
-  assert.equal(locationListeners.length, 1);
-  for (const listener of [...locationListeners]) {
-    listener({ latitude: 36.071, longitude: 120.391, speed: 2, accuracy: 10, horizontalAccuracy: 6 });
-  }
-  assert.equal(changes.length, 1);
-  assert.equal(changes[0].latitude, 36.071);
-  const stopsBefore = stopLocationCalls.length;
-  handle.stop();
-  handle.stop();
-  assert.equal(locationListeners.length, 0, 'stop 应移除 onLocationChange 监听');
-  assert.equal(stopLocationCalls.length, stopsBefore + 1, 'stop 应调用 wx.stopLocationUpdate 且幂等');
-  locationMode = 'denied';
-  await assert.rejects(privateApi.startLocationTracking(() => {}, { type: 'gcj02' }), (err) => err.code === 'denied');
-  assert.equal(locationListeners.length, 0, '持续定位被拒后不应残留监听');
-  locationMode = 'ok';
+  assert.equal(privateApi.startLocationTracking, undefined, 'private-api 不再导出持续定位封装');
+  assert.deepEqual(
+    Object.keys(privateApi).sort(),
+    ['chooseLocation', 'choosePoi', 'chooseWechatAddress', 'getCurrentLocation', 'placeToDetail'],
+  );
 
   /* ---------- 3. seed customer orders (2 delivery paid + 1 pickup paid) ---------- */
   const customerLogin = await api('/api/auth/login', { method: 'POST', body: { code: 'mock:rider-smoke-customer' } });
@@ -269,8 +272,9 @@ try {
   loginCode = 'mock:rider-smoke-rider';
   const rider = page('rider');
   rider.onLoad({});
-  const startCallsBeforePage = startLocationCalls.length;
+  const getCallsBeforePage = getLocationCalls.length;
   await rider.onShow();
+  assert.ok(getLocationCalls.length > getCallsBeforePage, '进入骑手端调用 wx.getLocation');
   assert.equal(rider.data.loading, false, rider.data.error);
   assert.equal(rider.data.error, '');
   assert.equal(rider.data.needLogin, false);
@@ -291,9 +295,10 @@ try {
   assert.ok(rider.data.location, '展示当前定位');
   assert.equal(rider.data.location.latitude, 36.067);
   assert.match(rider.data.locationText, /36\.067000, 120\.383000/);
-  assert.equal(rider.data.tracking, false, '无进行中订单时不开持续定位');
-  assert.equal(startLocationCalls.length, startCallsBeforePage);
+  assert.equal(rider.data.tracking, false, '无进行中订单时不启动轮询');
+  assert.equal(rider._pollTimer, null, '无进行中订单时不创建定时器');
   assert.equal(rider.data.locationStatus, 'idle');
+  assert.equal(rider.onLocationChange, undefined, '骑手页不再保留持续定位回调');
   const riderId = app.globalData.user.id;
   const riderRow = server.db.one('SELECT * FROM riders WHERE user_id = :id', { id: riderId });
   assert.ok(riderRow && Math.abs(riderRow.last_lat - 36.067) < 1e-6 && Math.abs(riderRow.last_lng - 120.383) < 1e-6, '初始定位已上报服务端');
@@ -334,7 +339,9 @@ try {
   assert.equal(server.db.one('SELECT rider_id FROM orders WHERE id = :id', { id: orderA }).rider_id, null, '拒绝定位时不能接单');
   locationMode = 'ok';
 
+  const getCallsBeforeAccept = getLocationCalls.length;
   await rider.accept(ev({ id: orderA }));
+  assert.ok(getLocationCalls.length > getCallsBeforeAccept, '接单前重新获取定位');
   const accepted = rider.data.orders.find((order) => order.id === orderA);
   assert.equal(accepted.riderStatus, 'assigned');
   assert.equal(accepted.canPickup, true);
@@ -345,25 +352,78 @@ try {
   assert.ok(acceptedRow.rider_location_at);
   assert.ok(server.db.one('SELECT COUNT(*) AS n FROM rider_locations WHERE order_id = :id', { id: orderA }).n >= 1);
   assert.equal(rider.data.hasActiveOrder, true);
-  assert.equal(rider.data.tracking, true, '接单后自动开启持续定位');
+  assert.equal(rider.data.tracking, true, '接单后自动开启定时轮询');
   assert.equal(rider.data.locationStatus, 'tracking');
-  assert.equal(startLocationCalls.at(-1).type, 'gcj02');
-  assert.equal(locationListeners.length, 1);
+  assert.equal(rider.data.locationStatusText, '实时定位中');
+  assert.ok(rider._pollTimer, '接单后创建轮询定时器');
+  assert.equal(getLocationCalls.at(-1).type, 'gcj02');
 
-  /* ---------- 7. onLocationChange updates display + reports server (throttled) ---------- */
+  /* ---------- 7. polling updates display + reports server, skips overlaps, tolerates failures ---------- */
   currentLocation = { latitude: 36.068, longitude: 120.384, speed: 3, accuracy: 9, altitude: 10, verticalAccuracy: 0, horizontalAccuracy: 6 };
-  for (const listener of [...locationListeners]) listener(Object.assign({}, currentLocation));
+  const getCallsBeforePoll = getLocationCalls.length;
+  const polled = await rider.pollLocation();
+  assert.equal(getLocationCalls.length, getCallsBeforePoll + 1);
+  assert.equal(getLocationCalls.at(-1).type, 'gcj02', '轮询使用 wx.getLocation(gcj02)');
+  assert.equal(polled.latitude, 36.068);
   await wait(250);
   assert.equal(rider.data.location.latitude, 36.068);
   const movedRow = server.db.one('SELECT rider_lat, rider_lng FROM orders WHERE id = :id', { id: orderA });
-  assert.ok(Math.abs(movedRow.rider_lat - 36.068) < 1e-6, '实时定位上报更新订单位置');
+  assert.ok(Math.abs(movedRow.rider_lat - 36.068) < 1e-6, '轮询定位上报更新订单位置');
   const eventsAfterMove = server.db.one('SELECT COUNT(*) AS n FROM rider_locations WHERE order_id = :id', { id: orderA }).n;
-  for (const listener of [...locationListeners]) listener(Object.assign({}, currentLocation, { latitude: 36.0685 }));
-  await wait(120);
-  assert.equal(server.db.one('SELECT COUNT(*) AS n FROM rider_locations WHERE order_id = :id', { id: orderA }).n, eventsAfterMove, '8 秒内节流上报');
+
+  // 上一次轮询未完成时再次触发应跳过，不能重叠调用 wx.getLocation 或重复上报。
+  locationPending = true;
+  const overlapCallsBefore = getLocationCalls.length;
+  const pollA = rider.pollLocation();
+  const pollB = rider.pollLocation();
+  assert.equal(pollA, pollB, '轮询进行中再次触发复用同一 Promise');
+  assert.equal(getLocationCalls.length, overlapCallsBefore + 1, '上一次未完成时跳过重叠调用');
+  assert.ok(pendingLocation, 'getLocation 请求已挂起');
+  const pendingOptions = pendingLocation;
+  pendingLocation = null;
+  locationPending = false;
+  pendingOptions.success(Object.assign({}, currentLocation, { latitude: 36.0685 }));
+  const overlapResults = await Promise.all([pollA, pollB]);
+  assert.equal(overlapResults[0].latitude, 36.0685);
+  assert.equal(overlapResults[1].latitude, 36.0685);
+  assert.equal(rider.data.location.latitude, 36.0685);
+  await wait(250);
+  assert.equal(server.db.one('SELECT COUNT(*) AS n FROM rider_locations WHERE order_id = :id', { id: orderA }).n, eventsAfterMove + 1, '重叠轮询只上报一次');
+
+  // 轮询失败时静默容错：不弹错、保留上次定位与定时器，页面仍可继续操作。
+  locationMode = 'denied';
+  const toastCountBeforePollFail = log.filter((entry) => entry[0] === 'toast').length;
+  const failedPoll = await rider.pollLocation();
+  assert.equal(failedPoll, null);
+  assert.equal(log.filter((entry) => entry[0] === 'toast').length, toastCountBeforePollFail, '轮询失败不弹错误提示');
+  assert.equal(rider.data.location.latitude, 36.0685, '轮询失败保留上次定位');
+  assert.equal(rider.data.tracking, true);
+  assert.ok(rider._pollTimer, '单次轮询失败不清除定时器');
+  locationMode = 'ok';
+
+  // 手动刷新定位走 wx.getLocation 并上报，保持实时定位状态。
+  currentLocation = { latitude: 36.0688, longitude: 120.3848, speed: 2, accuracy: 8, altitude: 10, verticalAccuracy: 0, horizontalAccuracy: 5 };
+  const getCallsBeforeManual = getLocationCalls.length;
+  const manualLoc = await rider.refreshLocationTap();
+  assert.equal(getLocationCalls.length, getCallsBeforeManual + 1);
+  assert.equal(manualLoc.latitude, 36.0688);
+  assert.equal(rider.data.location.latitude, 36.0688);
+  assert.equal(rider.data.tracking, true);
+  assert.equal(rider.data.locationStatus, 'tracking');
+  await wait(200);
+  assert.ok(Math.abs(server.db.one('SELECT rider_lat FROM orders WHERE id = :id', { id: orderA }).rider_lat - 36.0688) < 1e-6, '手动刷新定位已上报');
 
   /* ---------- 8. pickup -> delivering ---------- */
+  locationMode = 'denied';
+  const getCallsBeforeDeniedPickup = getLocationCalls.length;
   await rider.pickup(ev({ id: orderA }));
+  assert.ok(getLocationCalls.length > getCallsBeforeDeniedPickup, '取餐前获取定位');
+  assert.equal(server.db.one('SELECT picked_up_at FROM orders WHERE id = :id', { id: orderA }).picked_up_at, null, '拒绝定位时不能取餐');
+  locationMode = 'ok';
+
+  const getCallsBeforePickup = getLocationCalls.length;
+  await rider.pickup(ev({ id: orderA }));
+  assert.ok(getLocationCalls.length > getCallsBeforePickup, '取餐前重新获取定位');
   const picked = rider.data.orders.find((order) => order.id === orderA);
   assert.equal(picked.riderStatus, 'delivering');
   assert.equal(picked.canDeliver, true);
@@ -376,17 +436,25 @@ try {
   assert.equal(rider.data.filtered.length, 1);
   assert.equal(rider.data.filtered[0].id, orderA);
 
-  /* ---------- 9. deliver -> completed + stop tracking ---------- */
+  /* ---------- 9. deliver -> completed + clear polling timer ---------- */
   currentLocation = { latitude: 36.07, longitude: 120.386, speed: 0, accuracy: 8, altitude: 10, verticalAccuracy: 0, horizontalAccuracy: 5 };
-  const stopsBeforeDeliver = stopLocationCalls.length;
+  locationMode = 'denied';
+  const getCallsBeforeDeniedDeliver = getLocationCalls.length;
   await rider.deliver(ev({ id: orderA }));
+  assert.ok(getLocationCalls.length > getCallsBeforeDeniedDeliver, '送达前获取定位');
+  assert.notEqual(server.db.one('SELECT status FROM orders WHERE id = :id', { id: orderA }).status, 'completed', '拒绝定位时不能送达');
+  assert.equal(rider.data.tracking, true, '送达前定位失败不误停轮询');
+  locationMode = 'ok';
+
+  const getCallsBeforeDeliver = getLocationCalls.length;
+  await rider.deliver(ev({ id: orderA }));
+  assert.ok(getLocationCalls.length > getCallsBeforeDeliver, '送达前重新获取定位');
   const deliveredRow = server.db.one('SELECT status, delivered_at, completed_at, rider_lat FROM orders WHERE id = :id', { id: orderA });
   assert.equal(deliveredRow.status, 'completed');
   assert.ok(deliveredRow.delivered_at && deliveredRow.completed_at);
   assert.ok(Math.abs(deliveredRow.rider_lat - 36.07) < 1e-6, '送达时上报送达定位');
-  assert.equal(rider.data.tracking, false, '全部送达后停止实时定位');
-  assert.equal(locationListeners.length, 0);
-  assert.ok(stopLocationCalls.length > stopsBeforeDeliver);
+  assert.equal(rider.data.tracking, false, '全部送达后停止轮询');
+  assert.equal(rider._pollTimer, null, '全部送达后清除定时器');
   assert.equal(rider.data.hasActiveOrder, false);
   const completedIndex = rider.data.scopes.findIndex((scope) => scope.id === 'completed');
   rider.pickScope(ev({ index: completedIndex }));
@@ -395,20 +463,29 @@ try {
   assert.equal(rider.data.filtered[0].riderStatus, 'completed');
   assert.equal(rider.data.scopes.find((scope) => scope.id === 'completed').count, 1);
 
-  /* ---------- 10. onHide / onUnload stop ongoing tracking; onShow restarts ---------- */
+  /* ---------- 10. onHide / onUnload / manual stop clear timer; onShow and manual start restart ---------- */
   await rider.accept(ev({ id: orderB }));
-  assert.equal(rider.data.tracking, true, '再次接单重新开启实时定位');
-  const stopsBeforeHide = stopLocationCalls.length;
+  assert.equal(rider.data.tracking, true, '再次接单重新开启轮询');
+  assert.ok(rider._pollTimer);
   rider.onHide();
   assert.equal(rider.data.tracking, false);
-  assert.equal(locationListeners.length, 0, '离开页面停止监听');
-  assert.ok(stopLocationCalls.length > stopsBeforeHide);
+  assert.equal(rider._pollTimer, null, '离开页面清除定时器');
+  const getCallsAfterHide = getLocationCalls.length;
+  await wait(60);
+  assert.equal(getLocationCalls.length, getCallsAfterHide, '离开页面后不再轮询定位');
   await rider.onShow();
-  assert.equal(rider.data.tracking, true, '回到页面后恢复持续定位');
-  assert.equal(locationListeners.length, 1);
+  assert.equal(rider.data.tracking, true, '回到页面后恢复轮询');
+  assert.ok(rider._pollTimer, '回到页面后重建定时器');
+  rider.stopTrackingTap();
+  assert.equal(rider.data.tracking, false, '手动停止轮询');
+  assert.equal(rider._pollTimer, null, '手动停止清除定时器');
+  assert.ok(log.some((entry) => entry[0] === 'toast' && /已停止实时定位/.test(entry[1])));
+  await rider.startTrackingTap();
+  assert.equal(rider.data.tracking, true, '手动开启轮询');
+  assert.ok(rider._pollTimer, '手动开启创建定时器');
   rider.onUnload();
   assert.equal(rider.data.tracking, false);
-  assert.equal(locationListeners.length, 0, '页面销毁停止监听');
+  assert.equal(rider._pollTimer, null, '页面销毁清除定时器');
   const riderToken = app.globalData.token;
   assert.ok(riderToken && riderToken.startsWith('ruyi_'));
 
@@ -889,7 +966,25 @@ try {
     app.setSession(riderToken, riderUser);
   }
 
-  console.log('Rider workbench & realtime location smoke test passed');
+  /* ---------- 14. cancelling the last active order clears the polling timer ---------- */
+  const orderH = await createPaidOrder(Object.assign({}, deliveryBody, { note: '取消停止轮询' }));
+  const riderCancel = page('rider');
+  riderCancel.onLoad({});
+  await riderCancel.onShow();
+  assert.equal(riderCancel._pollTimer, null);
+  await riderCancel.accept(ev({ id: orderH }));
+  assert.equal(riderCancel.data.hasActiveOrder, true);
+  assert.equal(riderCancel.data.tracking, true);
+  assert.ok(riderCancel._pollTimer);
+  const cancelH = await api(`/api/orders/${orderH}/cancel`, { method: 'POST', token: customerToken });
+  assert.equal(cancelH.status, 200);
+  await riderCancel.load({ locate: false });
+  assert.equal(riderCancel.data.hasActiveOrder, false);
+  assert.equal(riderCancel.data.tracking, false, '全部订单取消后停止轮询');
+  assert.equal(riderCancel._pollTimer, null, '全部订单取消后清除定时器');
+  riderCancel.onUnload();
+
+  console.log('Rider workbench & location polling smoke test passed');
 } finally {
   await server.shutdown();
 }

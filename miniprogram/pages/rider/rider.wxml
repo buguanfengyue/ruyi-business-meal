@@ -27,7 +27,7 @@
       <view wx:if="{{location}}" class="label loc-meta">{{accuracyText}}{{accuracyText ? ' · ' : ''}}更新于 {{locationTimeText}}{{lastReportedAt ? ' · 已上报服务端' : ''}}</view>
       <view wx:if="{{locationError}}" class="loc-error">{{locationError}}</view>
       <view wx:if="{{locationHint}}" class="loc-hint">{{locationHint}}</view>
-      <view class="label loc-tip">接单、取餐、送达均需先获取并上报当前位置；配送中自动持续定位，离开页面或全部送达后停止监听。</view>
+      <view class="label loc-tip">接单、取餐、送达均需先获取并上报当前位置；配送中每 9 秒自动刷新定位，离开页面或全部送达后停止。</view>
       <view class="loc-actions">
         <button class="btn-ghost mini" loading="{{locating}}" bindtap="refreshLocationTap">刷新定位</button>
         <button wx:if="{{tracking}}" class="btn-ghost mini" bindtap="stopTrackingTap">停止实时定位</button>

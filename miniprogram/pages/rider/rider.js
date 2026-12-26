@@ -2,16 +2,16 @@ const { request, ensureLogin } = require('../../utils/request');
 const { money, maskPhone, formatTime, toast } = require('../../utils/format');
 const { isLoggedOutError, goLogin } = require('../../utils/auth');
 const { getPrivacySetting } = require('../../utils/wechat-auth');
-const { getCurrentLocation, startLocationTracking } = require('../../utils/private-api');
+const { getCurrentLocation } = require('../../utils/private-api');
 
 /**
  * 骑手工作台。
  *
- * 实时定位是真实业务链路的一部分：
+ * 定位是真实业务链路的一部分（持续定位接口暂未开通，统一使用 wx.getLocation 轮询）：
  * - 进入页面用 wx.getLocation（gcj02）获取当前定位并上报 /api/rider/location；
  * - 接单/取餐/送达前必须重新获取定位并随请求上报，服务端校验定位新鲜度后才允许推进订单；
- * - 有进行中订单（待取餐/配送中）时自动开启 wx.startLocationUpdate + wx.onLocationChange，
- *   把位置变化节流上报到服务端；全部送达/取消、离开页面或手动停止时调用 stop() 解除监听。
+ * - 有进行中订单（待取餐/配送中）且页面可见时，每 9 秒轮询一次 wx.getLocation，
+ *   获取当前位置并上报服务端（上一次未完成则跳过）；全部送达/取消、离开页面或手动停止时清除定时器。
  */
 
 const SCOPES = [
@@ -39,17 +39,17 @@ const LOCATION_STATUS_TEXT = {
   locating: '正在获取当前位置…',
   tracking: '实时定位中',
   denied: '未授权位置信息',
-  unsupported: '当前无法使用实时定位',
+  unsupported: '当前无法使用定位接口',
   failed: '定位失败',
 };
 
 const LOCATION_HINT = {
   denied: '请在右上角「…」-「设置」中开启「位置信息」权限，用于骑手配送实时定位',
-  unsupported: '请升级微信，并在小程序后台「接口设置」开通 getLocation / startLocationUpdate / onLocationChange',
+  unsupported: '请升级微信，并在小程序后台「接口设置」开通 getLocation 位置接口',
   failed: '请检查手机定位开关与网络后重试',
 };
 
-const REPORT_MIN_INTERVAL_MS = 8000;
+const POLL_INTERVAL_MS = 9000;
 
 function locationView(loc, updatedAt) {
   if (!loc) return null;
@@ -112,6 +112,7 @@ Page({
   onLoad() {
     this._visible = true;
     this._destroyed = false;
+    this._pollTimer = null;
   },
 
   onShow() {
@@ -269,11 +270,12 @@ Page({
     return orders;
   },
 
-  /* ---------- location: current position + continuous tracking ---------- */
+  /* ---------- location: current position + polling ---------- */
   refreshLocation({ silent = false } = {}) {
     if (this._locating) return this._locating;
+    if (this._polling) return this._polling;
     this._locating = (async () => {
-      const tracking = this.data.tracking;
+      const tracking = Boolean(this._pollTimer) || this.data.tracking;
       this.setData({
         locating: true,
         locationStatus: tracking ? 'tracking' : 'locating',
@@ -327,6 +329,47 @@ Page({
     return this.refreshLocation({ silent: false });
   },
 
+  // 定时轮询：上一次轮询或手动刷新未完成时直接跳过，避免重叠调用 wx.getLocation。
+  pollLocation() {
+    if (this._polling) return this._polling;
+    if (this._locating) return this._locating;
+    if (this._destroyed || this._visible === false) {
+      this.stopTracking();
+      return Promise.resolve(null);
+    }
+    this._polling = (async () => {
+      try {
+        const res = await getCurrentLocation();
+        if (!res) return null;
+        if (this._destroyed || this._visible === false) {
+          this.stopTracking();
+          return null;
+        }
+        const loc = locationView(res);
+        const tracking = Boolean(this._pollTimer) || this.data.tracking;
+        this.setData({
+          location: loc,
+          locationText: loc.text,
+          accuracyText: loc.accuracyText,
+          locationTimeText: loc.timeText,
+          locating: false,
+          locationError: '',
+          locationHint: '',
+          locationStatus: tracking ? 'tracking' : this.data.locationStatus,
+          locationStatusText: tracking ? LOCATION_STATUS_TEXT.tracking : this.data.locationStatusText,
+        });
+        await this.reportLocation(loc, { silent: true });
+        return loc;
+      } catch (_) {
+        // 轮询失败静默容错：保留上次定位与页面状态，不打断页面操作，也不重复弹错。
+        return null;
+      } finally {
+        this._polling = null;
+      }
+    })();
+    return this._polling;
+  },
+
   async reportLocation(loc, { silent = true } = {}) {
     try {
       const data = await request('/api/rider/location', {
@@ -341,7 +384,6 @@ Page({
           verticalAccuracy: loc.verticalAccuracy,
         },
       });
-      this._lastReportAt = Date.now();
       this.setData({ lastReportedAt: (data && data.reportedAt) || new Date().toISOString() });
       return data;
     } catch (error) {
@@ -350,68 +392,28 @@ Page({
     }
   },
 
-  onLocationChange(raw) {
-    const loc = locationView(raw);
-    this.setData({
-      location: loc,
-      locationText: loc.text,
-      accuracyText: loc.accuracyText,
-      locationTimeText: loc.timeText,
-      locating: false,
-      locationError: '',
-      locationHint: '',
-      locationStatus: 'tracking',
-      locationStatusText: LOCATION_STATUS_TEXT.tracking,
-    });
-    const now = Date.now();
-    if (!this._lastReportAt || now - this._lastReportAt >= REPORT_MIN_INTERVAL_MS) {
-      this._lastReportAt = now;
-      this.reportLocation(loc, { silent: true });
-    }
-  },
-
   startTracking() {
-    if (this._tracker) {
+    if (this._pollTimer) {
       if (!this.data.tracking) {
         this.setData({ tracking: true, locationStatus: 'tracking', locationStatusText: LOCATION_STATUS_TEXT.tracking });
       }
-      return Promise.resolve(this._tracker);
+      return Promise.resolve(true);
     }
-    if (this._trackingPromise) return this._trackingPromise;
-    const token = this._trackingToken || 0;
-    this._trackingPromise = (async () => {
-      try {
-        const handle = await startLocationTracking((loc) => this.onLocationChange(loc), { type: 'gcj02' });
-        this._trackingPromise = null;
-        if (!handle) return null;
-        if (token !== (this._trackingToken || 0) || this._destroyed || this._visible === false) {
-          handle.stop();
-          return null;
-        }
-        this._tracker = handle;
-        this._lastReportAt = 0;
-        this.setData({
-          tracking: true,
-          locationStatus: 'tracking',
-          locationStatusText: LOCATION_STATUS_TEXT.tracking,
-          locationError: '',
-          locationHint: '',
-        });
-        return handle;
-      } catch (error) {
-        this._trackingPromise = null;
-        const status = errorStatus(error);
-        this.setData({
-          tracking: false,
-          locationStatus: status,
-          locationStatusText: LOCATION_STATUS_TEXT[status],
-          locationError: (error && error.message) || '开启实时定位失败',
-          locationHint: LOCATION_HINT[status] || '',
-        });
-        return null;
-      }
-    })();
-    return this._trackingPromise;
+    if (this._destroyed || this._visible === false) return Promise.resolve(false);
+    this._pollTimer = setInterval(() => {
+      this.pollLocation();
+    }, POLL_INTERVAL_MS);
+    if (this._pollTimer && typeof this._pollTimer.unref === 'function') {
+      this._pollTimer.unref();
+    }
+    this.setData({
+      tracking: true,
+      locationStatus: 'tracking',
+      locationStatusText: LOCATION_STATUS_TEXT.tracking,
+      locationError: '',
+      locationHint: '',
+    });
+    return Promise.resolve(true);
   },
 
   startTrackingTap() {
@@ -419,13 +421,11 @@ Page({
   },
 
   stopTracking() {
-    this._trackingToken = (this._trackingToken || 0) + 1;
-    this._trackingPromise = null;
-    const wasTracking = Boolean(this._tracker) || this.data.tracking || this.data.locationStatus === 'tracking';
-    if (this._tracker) {
-      try { this._tracker.stop(); } catch (_) { /* ignore */ }
-      this._tracker = null;
+    if (this._pollTimer) {
+      clearInterval(this._pollTimer);
+      this._pollTimer = null;
     }
+    const wasTracking = Boolean(this.data.tracking) || this.data.locationStatus === 'tracking';
     if (wasTracking) {
       this.setData({
         tracking: false,
@@ -446,7 +446,7 @@ Page({
       return;
     }
     if (this.data.hasActiveOrder) {
-      if (!this._tracker) await this.startTracking();
+      if (!this._pollTimer) await this.startTracking();
     } else {
       this.stopTracking();
     }
