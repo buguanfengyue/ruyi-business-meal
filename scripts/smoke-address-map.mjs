@@ -228,10 +228,18 @@ try {
   assert.ok(riderMarker && addressMarker);
   assert.ok(Math.abs(riderMarker.latitude - 36.063) < 1e-9);
   assert.equal(riderMarker.iconPath, '/images/ui/location-rider.png');
+  assert.equal(riderMarker.width, 24);
+  assert.equal(riderMarker.height, 24);
+  assert.deepEqual(riderMarker.anchor, { x: 0.5, y: 0.5 });
+  assert.equal(riderMarker.callout.bgColor, '#d91e26');
   assert.match(riderMarker.callout.content, /^骑手( \S+)?$/);
   assert.ok(Math.abs(addressMarker.latitude - 36.061) < 1e-9);
   assert.ok(Math.abs(addressMarker.longitude - 120.381) < 1e-9);
   assert.equal(addressMarker.iconPath, '/images/ui/location-address.png');
+  assert.equal(addressMarker.width, 24);
+  assert.equal(addressMarker.height, 24);
+  assert.deepEqual(addressMarker.anchor, { x: 0.5, y: 0.5 });
+  assert.equal(addressMarker.callout.bgColor, '#1f6feb');
   assert.equal(addressMarker.callout.content, '收货地址 赵六', '地址气泡只保留「收货地址 + 收货人」');
   assert.ok(!addressMarker.callout.content.includes('青岛市市南区测试路1号'), '详细地址不进气泡');
   assert.ok(Math.abs(detail.data.riderMapCenter.latitude - 36.062) < 1e-9, '地图中心取两点中点');

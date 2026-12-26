@@ -144,8 +144,9 @@ Page({
         longitude: location.longitude,
         title: '骑手',
         iconPath: '/images/ui/location-rider.png',
-        width: 32,
-        height: 32,
+        width: 24,
+        height: 24,
+        anchor: { x: 0.5, y: 0.5 },
         callout: {
           content: riderName ? `骑手 ${riderName}` : '骑手',
           color: '#ffffff',
@@ -171,8 +172,9 @@ Page({
       longitude: location.longitude,
       title: '收货地址',
       iconPath: '/images/ui/location-address.png',
-      width: 32,
-      height: 32,
+      width: 24,
+      height: 24,
+      anchor: { x: 0.5, y: 0.5 },
       callout: {
         content,
         color: '#ffffff',
