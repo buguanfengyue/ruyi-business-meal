@@ -18,6 +18,7 @@ Page({
     storePhone: getApp().globalData.storePhone,
     privacyShow: false,
     privacyContractName: '',
+    phoneBound: Boolean((getApp().globalData.user || {}).phone),
   },
 
   onShow() {
@@ -76,6 +77,7 @@ Page({
           loggedOut: true,
           user: null,
           phoneText: '未登录',
+          phoneBound: false,
           rows: [],
           memberName: '会员中心',
         });
@@ -91,6 +93,7 @@ Page({
     this.setData({
       user,
       phoneText: maskPhone(user.phone),
+      phoneBound: Boolean(user.phone),
       memberName: (user.member && user.member.name) || '会员中心',
       storePhone: getApp().globalData.storePhone,
       avatarUrl: wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '',

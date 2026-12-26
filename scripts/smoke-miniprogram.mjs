@@ -31,6 +31,7 @@ const apiBase = `http://127.0.0.1:${server.address().port}`;
 /* ---------- wx runtime stub ---------- */
 const storage = {};
 const log = [];
+const modals = [];
 let loginCode = 'harness-code';
 let tapIndex = 0;
 globalThis.wx = {
@@ -47,7 +48,10 @@ globalThis.wx = {
   switchTab: ({ url }) => log.push(['switchTab', url]),
   navigateBack: () => log.push(['navigateBack']),
   showToast: ({ title }) => log.push(['toast', title]),
-  showModal: ({ success }) => success({ confirm: true }),
+  showModal: ({ title, content, success }) => {
+    modals.push({ title, content });
+    if (typeof success === 'function') success({ confirm: true });
+  },
   showActionSheet: ({ success }) => success({ tapIndex }),
   setClipboardData: ({ data }) => log.push(['clipboard', data]),
   setNavigationBarTitle: () => {},
@@ -292,6 +296,86 @@ try {
   assert.equal(getApp().globalData.user.phone, '15805320100');
   await phoneAuth.onGetPhoneNumber({ detail: { errMsg: 'getPhoneNumber:fail no permission' } });
   assert.match(phoneAuth.data.message, /no permission/);
+
+  // 「我的」页独立绑定手机号入口：不依赖同步微信资料弹窗。
+  loginCode = 'mock:mephone';
+  getApp().clearSession();
+  const mePhone = page('me');
+  await mePhone.load();
+  assert.equal(mePhone.data.loggedOut, false);
+  assert.equal(mePhone.data.user.phone, '', '新用户初始不应带手机号');
+  assert.equal(mePhone.data.phoneBound, false, '未绑定手机号时显示绑定引导');
+  assert.equal(mePhone.data.phoneText, '未绑定');
+  const meWxml = fs.readFileSync(path.join(root, 'pages/me/me.wxml'), 'utf8');
+  assert.match(meWxml, /绑定手机号/);
+  assert.match(meWxml, /class="row bind-phone-btn"[\s\S]*?open-type="getPhoneNumber"[\s\S]*?bindgetphonenumber="onGetPhoneNumber"/, '入口使用原生手机号授权按钮');
+
+  // 沿用隐私弹窗流程：onNeedPrivacyAuthorization 转交到页面后可同意或拒绝。
+  let privacyAction = null;
+  mePhone.handlePrivacyRequest((action) => { privacyAction = action; });
+  assert.equal(mePhone.data.privacyShow, true);
+  mePhone.onPrivacyDisagree();
+  assert.equal(mePhone.data.privacyShow, false);
+  assert.equal(privacyAction.event, 'disagree');
+  mePhone.handlePrivacyRequest((action) => { privacyAction = action; });
+  mePhone.onPrivacyAgree();
+  assert.equal(mePhone.data.privacyShow, false);
+  assert.equal(privacyAction.event, 'agree');
+
+  // 微信授权被拒（无 code）：展示失败原因，不改变绑定状态。
+  await mePhone.onGetPhoneNumber({ detail: { errMsg: 'getPhoneNumber:fail user deny' } });
+  assert.match(modals.at(-1).content, /getPhoneNumber:fail user deny/);
+  assert.equal(mePhone.data.user.phone, '');
+  assert.equal(mePhone.data.phoneBound, false);
+
+  // 服务端绑定失败：提示错误信息，不写入手机号。
+  const realRequest = wx.request;
+  wx.request = (opts) => {
+    if (opts.url.endsWith('/api/auth/phone')) {
+      opts.success({ statusCode: 502, data: { error: { code: 'WECHAT_API_ERROR', message: '微信接口调用失败（40029）' } } });
+      return;
+    }
+    return realRequest(opts);
+  };
+  await mePhone.onGetPhoneNumber({ detail: { code: 'me-phone-error' } });
+  wx.request = realRequest;
+  assert.equal(mePhone.data.user.phone, '');
+  assert.equal(mePhone.data.phoneBound, false);
+  assert.deepEqual(log.at(-1), ['toast', '微信接口调用失败（40029）']);
+
+  // 绑定成功：服务端 /api/auth/phone 写入，页面显示脱敏号码并持久化到 session/storage。
+  await mePhone.onGetPhoneNumber({ detail: { code: 'me-phone-code' } });
+  assert.equal(mePhone.data.user.phone, '15805320100');
+  assert.equal(mePhone.data.phoneBound, true, '绑定成功后显示已绑定状态');
+  assert.equal(mePhone.data.phoneText, '158****0100');
+  assert.equal(getApp().globalData.user.phone, '15805320100');
+  assert.equal(storage.ruyiUser.phone, '15805320100');
+  const meServer = await fetch(`${apiBase}/api/me`, { headers: { authorization: `Bearer ${app.globalData.token}` } });
+  assert.equal((await meServer.json()).user.phone, '15805320100');
+  const mePhoneReload = page('me');
+  await mePhoneReload.load();
+  assert.equal(mePhoneReload.data.phoneBound, true);
+  assert.equal(mePhoneReload.data.phoneText, '158****0100');
+
+  // 白屏修复回归：/api/me 首次返回 user:null 时强制重新登录再取，不抛错。
+  loginCode = 'mock:nullme';
+  getApp().clearSession();
+  const realMeRequest = wx.request;
+  let nullMeOnce = true;
+  wx.request = (opts) => {
+    if (opts.url.endsWith('/api/me') && nullMeOnce) {
+      nullMeOnce = false;
+      opts.success({ statusCode: 200, data: { user: null, authenticated: false } });
+      return;
+    }
+    return realMeRequest(opts);
+  };
+  const meAfterNull = page('me');
+  await meAfterNull.load();
+  wx.request = realMeRequest;
+  assert.equal(meAfterNull.data.error, '');
+  assert.equal(meAfterNull.data.loggedOut, false);
+  assert.ok(meAfterNull.data.user && meAfterNull.data.user.id === 'mock_nullme');
 
   console.log('Mini-program page logic smoke test passed');
 } finally {

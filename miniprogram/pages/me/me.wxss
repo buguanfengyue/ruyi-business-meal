@@ -36,3 +36,17 @@ page { background: #fff; }
   text-decoration: underline;
 }
 .legal-dot { color: #c8c8c8; font-size: 20rpx; }
+
+/* 「绑定手机号」入口复用功能列表行样式，覆盖原生 button 默认外观 */
+.bind-phone-btn {
+  width: 100%;
+  margin: 0;
+  padding: 0 28rpx;
+  border-radius: 0;
+  background: transparent;
+  color: #1b1b1b;
+  font-size: 30rpx;
+  line-height: 1.4;
+  text-align: left;
+}
+.bind-phone-btn::after { border: none; }

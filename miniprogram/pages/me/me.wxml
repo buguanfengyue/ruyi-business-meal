@@ -14,6 +14,27 @@
   <text class="member-more">查看详情 ›</text>
 </navigator>
 <view class="list">
+  <!-- 独立「绑定手机号」入口：不依赖已隐藏的「同步微信资料」弹窗，直接走微信原生手机号授权 -->
+  <button
+    wx:if="{{!loggedOut && user && !phoneBound}}"
+    class="row bind-phone-btn"
+    open-type="getPhoneNumber"
+    bindgetphonenumber="onGetPhoneNumber"
+    hover-class="none"
+  >
+    <view class="row-left">
+      <image class="row-icon" src="/images/ui/phone.png" mode="aspectFit" />
+      <text>绑定手机号</text>
+    </view>
+    <text class="label">未绑定，去绑定 ›</text>
+  </button>
+  <view wx:elif="{{!loggedOut && user}}" class="row bind-phone-bound">
+    <view class="row-left">
+      <image class="row-icon" src="/images/ui/phone.png" mode="aspectFit" />
+      <text>绑定手机号</text>
+    </view>
+    <text class="label">{{phoneText}} · 已绑定</text>
+  </view>
   <view wx:for="{{rows}}" wx:key="title" class="row" data-url="{{item.url}}" data-tab="{{item.tab}}" data-action="{{item.action}}" bindtap="go">
     <view class="row-left">
       <image class="row-icon" src="{{item.icon}}" mode="aspectFit" />
