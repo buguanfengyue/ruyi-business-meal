@@ -19,7 +19,13 @@ page { background: #f5f5f5; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-bottom: 16rpx; flex-wrap: wrap; }
 .section-title { font-size: 32rpx; font-weight: 700; margin-bottom: 16rpx; }
 .section-head .section-title { margin-bottom: 0; }
+.roster-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12rpx; flex-wrap: wrap; }
+.forward-btn { flex-shrink: 0; }
 .copy-btn { flex-shrink: 0; }
+.forward-notice { margin-bottom: 16rpx; border-radius: 10rpx; padding: 12rpx 16rpx; font-size: 24rpx; line-height: 1.5; }
+.forward-success { color: #2f8f46; background: #edf7ef; }
+.forward-info { color: #a15c00; background: #fff7e6; }
+.forward-error { color: #b42318; background: #fff1f0; }
 .copy-tip { margin-top: 16rpx; line-height: 1.5; }
 .copy-error { margin-top: 16rpx; color: #b42318; background: #fff1f0; border-radius: 10rpx; padding: 12rpx 16rpx; font-size: 24rpx; line-height: 1.5; }
 .copy-fallback { margin-top: 16rpx; background: #f8f8f8; border-radius: 12rpx; padding: 16rpx 20rpx; display: flex; flex-direction: column; gap: 10rpx; }

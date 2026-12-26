@@ -92,12 +92,21 @@
     <view class="card roster-card">
       <view class="section-head">
         <view class="section-title">接龙名单（{{summary.totalPeople}}人）</view>
-        <button
-          class="btn-ghost mini copy-btn"
-          disabled="{{!entries.length}}"
-          bindtap="copyShareText"
-        >复制接龙文字（转发微信）</button>
+        <view class="roster-actions">
+          <button
+            class="btn-red mini forward-btn"
+            loading="{{forwarding}}"
+            disabled="{{forwarding || !entries.length}}"
+            bindtap="forwardActivity"
+          >转发接龙</button>
+          <button
+            class="btn-ghost mini copy-btn"
+            disabled="{{!entries.length}}"
+            bindtap="copyShareText"
+          >复制接龙文字（转发微信）</button>
+        </view>
       </view>
+      <view wx:if="{{forwardNotice}}" class="forward-notice forward-{{forwardNoticeType}}">{{forwardNotice}}</view>
       <view wx:if="{{entries.length}}" class="roster">
         <view wx:for="{{entries}}" wx:key="id" class="roster-line {{item.mine ? 'mine' : ''}}">
           <text class="roster-text" user-select="{{true}}">{{item.text}}</text>

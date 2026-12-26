@@ -5,6 +5,7 @@
 // in-memory API with a stubbed wx runtime.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -33,9 +34,25 @@ assert.equal(loadConfig({ WECHAT_AUTH_MODE: 'mock' }).staff.usingDefaultCode, tr
 const customCfg = loadConfig({ WECHAT_AUTH_MODE: 'mock', STAFF_ACCESS_CODE: '  my-staff-code  ' });
 assert.equal(customCfg.staff.accessCode, 'my-staff-code', 'STAFF_ACCESS_CODE 可覆盖默认口令');
 assert.equal(customCfg.staff.usingDefaultCode, false);
+const defaultForwardCfg = loadConfig({ WECHAT_AUTH_MODE: 'mock' });
+assert.equal(defaultForwardCfg.staff.forwardUrl, '', 'JIELONG_FORWARD_URL 默认空字符串');
+assert.equal(defaultForwardCfg.staff.forwardToken, '', 'JIELONG_FORWARD_TOKEN 默认空字符串');
+assert.equal(defaultForwardCfg.staff.forwardTimeoutMs, 5000, '转发超时默认 5000ms');
+const customForwardCfg = loadConfig({
+  WECHAT_AUTH_MODE: 'mock',
+  JIELONG_FORWARD_URL: '  https://example.com/hook  ',
+  JIELONG_FORWARD_TOKEN: '  secret-token  ',
+});
+assert.equal(customForwardCfg.staff.forwardUrl, 'https://example.com/hook');
+assert.equal(customForwardCfg.staff.forwardToken, 'secret-token');
 
+const testConfig = loadConfig({
+  DATABASE_PATH: ':memory:',
+  WECHAT_AUTH_MODE: 'mock',
+  JIELONG_FORWARD_TIMEOUT_MS: '120',
+});
 const server = createApp({
-  config: loadConfig({ DATABASE_PATH: ':memory:', WECHAT_AUTH_MODE: 'mock' }),
+  config: testConfig,
   logger: { log() {}, warn() {}, error: console.error },
 });
 // Simulate local/production menu rows that are NOT sellable meal packages:
@@ -52,9 +69,46 @@ server.db.tx(() => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const apiBase = `http://127.0.0.1:${server.address().port}`;
 
+/* ---------- mock external forward endpoint ---------- */
+const mockForwardRequests = [];
+let mockForwardMode = 'ok';
+const mockForwardServer = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString('utf8');
+  let body = null;
+  try { body = raw ? JSON.parse(raw) : null; } catch { body = null; }
+  mockForwardRequests.push({ method: req.method, url: req.url, headers: req.headers, raw, body });
+  if (mockForwardMode === 'error500') {
+    res.writeHead(500, { 'content-type': 'text/plain' });
+    res.end('mock forward failure');
+    return;
+  }
+  if (mockForwardMode === 'slow') {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    if (!res.destroyed && !res.writableEnded) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    }
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ ok: true }));
+});
+await new Promise((resolve) => mockForwardServer.listen(0, '127.0.0.1', resolve));
+const mockForwardUrl = `http://127.0.0.1:${mockForwardServer.address().port}/webhook`;
+async function unusedLocalUrl() {
+  const probe = http.createServer();
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return `http://127.0.0.1:${port}/webhook`;
+}
+
 /* ---------- wx runtime stub ---------- */
 const storage = {};
 const log = [];
+const wxRequestLog = [];
 const clipboardCalls = [];
 const modalCalls = [];
 const scrollCalls = [];
@@ -71,6 +125,7 @@ globalThis.wx = {
   removeStorageSync: (k) => { delete storage[k]; },
   login: ({ success }) => success({ code: loginCode }),
   request: ({ url, method, data, header, success, fail }) => {
+    wxRequestLog.push(url);
     fetch(url, {
       method,
       headers: header,
@@ -1351,7 +1406,202 @@ try {
     403, 'STAFF_ONLY',
   );
 
+  /* ---------- 10. jielong external forwarding (backend proxy) ---------- */
+  const forwardPath = `/api/staff/jielong/activities/${activity1Id}/forward`;
+  const staffB = server.db.one('SELECT * FROM staff_members WHERE user_id = :userId', { userId: 'mock_staff-smoke-b' });
+  assert.ok(staffB && staffB.name === '李四');
+
+  // 小程序详情页静态检查：主按钮「转发接龙」调用后端接口，保留复制文字兜底，隐私组件不被破坏。
+  assert.match(detailWxml, /转发接龙/);
+  assert.match(detailWxml, /bindtap="forwardActivity"/);
+  assert.match(detailWxml, /loading="\{\{forwarding\}\}"/);
+  assert.match(detailWxml, /disabled="\{\{forwarding \|\| !entries\.length\}\}"/);
+  assert.match(detailWxml, /forwardNotice/);
+  assert.match(detailWxml, /bindtap="copyShareText"/);
+  assert.match(detailJs, /forwardActivity/);
+  assert.match(detailJs, /转发目标尚未配置，待服务端配置后可用/);
+  assert.match(detailJs, /接龙已转发/);
+  assert.equal(detailJson.usingComponents['privacy-popup'], '/components/privacy-popup/privacy-popup');
+  assert.match(detailWxml, /<privacy-popup/);
+  assert.ok(detailWxml.indexOf('roster-card') > detailWxml.indexOf('my-card'), '转发/复制仍在接龙名单卡片（页面最下方）');
+
+  // 权限与 404：未登录 401、非员工 403、停用员工 403、活动不存在 404（不会外发请求）。
+  expectError(await api(forwardPath, { method: 'POST' }), 401, 'AUTH_REQUIRED');
+  expectError(await api(forwardPath, { method: 'POST', token: freshUser }), 403, 'STAFF_ONLY');
+  expectError(await api(forwardPath, { method: 'POST', token: tokenD }), 403, 'STAFF_DISABLED');
+  expectError(
+    await api('/api/staff/jielong/activities/jl_missing_forward/forward', { method: 'POST', token: tokenB }),
+    404, 'JIELONG_NOT_FOUND',
+  );
+
+  // 未配置 JIELONG_FORWARD_URL：返回 200 configured:false 且不外发请求，记录审计。
+  assert.equal(testConfig.staff.forwardUrl, '', '初始测试配置未设置转发目标');
+  const mockRequestsBeforeUnconfigured = mockForwardRequests.length;
+  const auditBeforeUnconfigured = server.db.one("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'jielong.forward'").n;
+  const unconfiguredForward = await api(forwardPath, { method: 'POST', token: tokenB });
+  assert.equal(unconfiguredForward.status, 200, JSON.stringify(unconfiguredForward.data));
+  assert.equal(unconfiguredForward.data.forwarded, false);
+  assert.equal(unconfiguredForward.data.configured, false);
+  assert.match(unconfiguredForward.data.message, /转发目标尚未配置/);
+  assert.match(unconfiguredForward.data.message, /JIELONG_FORWARD_URL/);
+  assert.equal(mockForwardRequests.length, mockRequestsBeforeUnconfigured, '未配置 URL 时不得外发任何请求');
+  const unconfiguredAuditRows = server.db.all("SELECT * FROM audit_log WHERE action = 'jielong.forward' ORDER BY id ASC");
+  assert.equal(unconfiguredAuditRows.length, auditBeforeUnconfigured + 1, '未配置时记录 jielong.forward 审计');
+  const unconfiguredAudit = JSON.parse(unconfiguredAuditRows.at(-1).detail_json);
+  assert.equal(unconfiguredAudit.configured, false);
+  assert.equal(unconfiguredAudit.forwarded, false);
+
+  // 配置 URL + token 后：服务端 POST JSON payload，带 Authorization Bearer token，返回 forwarded:true。
+  // activity1 此时已关闭，仍允许转发当前名单文字。
+  testConfig.staff.forwardUrl = mockForwardUrl;
+  testConfig.staff.forwardToken = 'forward-secret-token';
+  mockForwardMode = 'ok';
+  const mockRequestsBeforeSuccess = mockForwardRequests.length;
+  const forwardedResult = await api(forwardPath, { method: 'POST', token: tokenB });
+  assert.equal(forwardedResult.status, 200, JSON.stringify(forwardedResult.data));
+  assert.equal(forwardedResult.data.forwarded, true);
+  assert.equal(forwardedResult.data.configured, true);
+  assert.equal(forwardedResult.data.status, 200);
+  assert.equal(mockForwardRequests.length, mockRequestsBeforeSuccess + 1, '配置 URL 后应外发 1 次请求');
+  const receivedForward = mockForwardRequests.at(-1);
+  assert.equal(receivedForward.method, 'POST');
+  assert.equal(receivedForward.url, '/webhook');
+  assert.match(String(receivedForward.headers['content-type']), /application\/json/);
+  assert.equal(receivedForward.headers.authorization, 'Bearer forward-secret-token');
+  assert.equal(receivedForward.body.event, 'staff_jielong_forward');
+  assert.equal(receivedForward.body.activityId, activity1Id);
+  assert.equal(receivedForward.body.title, '今日员工餐');
+  assert.equal(receivedForward.body.text, detailAfterClose.data.activity.shareText, 'payload.text 为当前完整 shareText');
+  const forwardedLines = receivedForward.body.text.split('\n');
+  assert.equal(forwardedLines.length, 7);
+  assert.ok(forwardedLines.every((line) => /^\d+\. /.test(line)), '转发 text 每行严格以「序号. 」开头');
+  assert.deepEqual(forwardedLines.map((line) => Number(line.match(/^(\d+)\. /)[1])), [1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(forwardedLines.every((line) => !line.includes('今日员工餐') && !line.includes('共')), '转发 text 不混入标题或汇总行');
+  assert.equal(Array.isArray(receivedForward.body.entries), true);
+  assert.equal(receivedForward.body.entries.length, 7);
+  assert.equal(receivedForward.body.entries[0].seq, 1);
+  assert.equal(receivedForward.body.entries[0].text, forwardedLines[0]);
+  assert.equal(receivedForward.body.summary.totalPeople, detailAfterClose.data.activity.summary.totalPeople);
+  assert.equal(receivedForward.body.summary.totalQuantity, detailAfterClose.data.activity.summary.totalQuantity);
+  assert.equal(receivedForward.body.forwardedBy.id, staffB.id);
+  assert.equal(receivedForward.body.forwardedBy.name, '李四');
+  assert.match(receivedForward.body.forwardedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+  assert.ok(Number.isFinite(Date.parse(receivedForward.body.forwardedAt)));
+  const successAuditRows = server.db.all("SELECT * FROM audit_log WHERE action = 'jielong.forward' ORDER BY id ASC");
+  const successAudit = JSON.parse(successAuditRows.at(-1).detail_json);
+  assert.equal(successAudit.configured, true);
+  assert.equal(successAudit.forwarded, true);
+  assert.equal(successAudit.status, 200);
+  assert.ok(
+    server.db.all("SELECT detail_json FROM audit_log WHERE action = 'jielong.forward'")
+      .every((row) => !String(row.detail_json || '').includes('forward-secret-token')),
+    '审计日志不泄露转发 token',
+  );
+
+  // 外部返回 500：502 FORWARD_FAILED，消息可读且不泄露 token。
+  mockForwardMode = 'error500';
+  const mockRequestsBefore500 = mockForwardRequests.length;
+  const failed500 = await api(forwardPath, { method: 'POST', token: tokenB });
+  assert.equal(failed500.status, 502);
+  assert.equal(failed500.data.ok, false);
+  assert.equal(failed500.data.error.code, 'FORWARD_FAILED');
+  assert.match(failed500.data.error.message, /HTTP 500/);
+  assert.ok(!JSON.stringify(failed500.data).includes('forward-secret-token'), '失败响应不泄露 token');
+  assert.equal(mockForwardRequests.length, mockRequestsBefore500 + 1);
+
+  // 外部超时：按配置的短超时返回 502 FORWARD_FAILED（测试配置 120ms，mock 延迟 350ms）。
+  mockForwardMode = 'slow';
+  const timeoutStartedAt = Date.now();
+  const failedTimeout = await api(forwardPath, { method: 'POST', token: tokenB });
+  assert.equal(failedTimeout.status, 502);
+  assert.equal(failedTimeout.data.error.code, 'FORWARD_FAILED');
+  assert.match(failedTimeout.data.error.message, /超时/);
+  assert.ok(Date.now() - timeoutStartedAt < 2000, '超时应快速返回');
+  assert.ok(!JSON.stringify(failedTimeout.data).includes('forward-secret-token'), '超时响应不泄露 token');
+
+  // 网络错误（目标端口未监听）：502 FORWARD_FAILED。
+  mockForwardMode = 'ok';
+  testConfig.staff.forwardUrl = await unusedLocalUrl();
+  const failedNetwork = await api(forwardPath, { method: 'POST', token: tokenB });
+  assert.equal(failedNetwork.status, 502);
+  assert.equal(failedNetwork.data.error.code, 'FORWARD_FAILED');
+  assert.match(failedNetwork.data.error.message, /无法连接|转发失败/);
+  assert.ok(!JSON.stringify(failedNetwork.data).includes('forward-secret-token'), '网络失败响应不泄露 token');
+
+  // 已截止活动仍可转发当前名单文字（activity2 已过截止时间，仍有 1 条记录）。
+  testConfig.staff.forwardUrl = mockForwardUrl;
+  const expiredForward = await api(`/api/staff/jielong/activities/${activity2Id}/forward`, { method: 'POST', token: tokenB });
+  assert.equal(expiredForward.status, 200, JSON.stringify(expiredForward.data));
+  assert.equal(expiredForward.data.forwarded, true);
+  assert.equal(expiredForward.data.configured, true);
+  const expiredReceived = mockForwardRequests.at(-1);
+  assert.equal(expiredReceived.body.activityId, activity2Id);
+  assert.equal(expiredReceived.body.text, `1. 李四 ${PKG_58} 1份`);
+  assert.equal(expiredReceived.body.entries.length, 1);
+
+  // 小程序详情页转发按钮：loading 防重复点击、未配置中性提示、成功提示、失败提示不影响其他内容。
+  resetPageSession('mock:staff-smoke-b');
+  const forwardDetailPage = page('staff-detail');
+  await forwardDetailPage.onLoad({ id: activity1Id });
+  assert.equal(forwardDetailPage.data.activity.closed, true);
+  assert.equal(forwardDetailPage.data.entries.length, 7);
+  assert.equal(forwardDetailPage.data.forwarding, false);
+  assert.equal(forwardDetailPage.data.forwardNotice, '');
+  const forwardCallCount = () => wxRequestLog.filter((url) => url.includes('/forward')).length;
+
+  testConfig.staff.forwardUrl = '';
+  const forwardCallsBeforeUnconfigured = forwardCallCount();
+  const pageToastsBeforeUnconfigured = toastTitles().length;
+  const pageUnconfiguredPromise = forwardDetailPage.forwardActivity();
+  assert.equal(forwardDetailPage.data.forwarding, true, '点击转发后进入 loading 状态');
+  await forwardDetailPage.forwardActivity();
+  assert.equal(forwardCallCount(), forwardCallsBeforeUnconfigured + 1, 'loading 期间防重复点击，只请求一次');
+  await pageUnconfiguredPromise;
+  assert.equal(forwardDetailPage.data.forwarding, false);
+  assert.equal(forwardDetailPage.data.forwardNotice, '转发目标尚未配置，待服务端配置后可用');
+  assert.equal(forwardDetailPage.data.forwardNoticeType, 'info', '未配置目标用中性提示，不报成红色失败');
+  assert.ok(
+    toastTitles().slice(pageToastsBeforeUnconfigured).includes('转发目标尚未配置，待服务端配置后可用'),
+    '未配置时给出明确提示',
+  );
+  assert.equal(forwardDetailPage.data.activity.id, activity1Id);
+  assert.equal(forwardDetailPage.data.entries.length, 7);
+
+  testConfig.staff.forwardUrl = mockForwardUrl;
+  testConfig.staff.forwardToken = 'forward-secret-token';
+  mockForwardMode = 'ok';
+  const forwardCallsBeforePageSuccess = forwardCallCount();
+  const pageToastsBeforeSuccess = toastTitles().length;
+  await forwardDetailPage.forwardActivity();
+  assert.equal(forwardDetailPage.data.forwarding, false);
+  assert.equal(forwardCallCount(), forwardCallsBeforePageSuccess + 1);
+  assert.equal(forwardDetailPage.data.forwardNotice, '接龙已转发');
+  assert.equal(forwardDetailPage.data.forwardNoticeType, 'success');
+  assert.ok(toastTitles().slice(pageToastsBeforeSuccess).includes('接龙已转发'));
+  assert.equal(forwardDetailPage.data.entries.length, 7);
+
+  mockForwardMode = 'error500';
+  const shareTextBeforePageFailure = forwardDetailPage.data.shareText;
+  const entriesBeforePageFailure = forwardDetailPage.data.entries.length;
+  const pageToastsBeforeFailure = toastTitles().length;
+  await forwardDetailPage.forwardActivity();
+  assert.equal(forwardDetailPage.data.forwarding, false);
+  assert.equal(forwardDetailPage.data.forwardNoticeType, 'error');
+  assert.match(forwardDetailPage.data.forwardNotice, /转发失败/);
+  assert.match(forwardDetailPage.data.forwardNotice, /HTTP 500/);
+  assert.ok(toastTitles().slice(pageToastsBeforeFailure).some((title) => /转发失败/.test(title)));
+  assert.equal(forwardDetailPage.data.entries.length, entriesBeforePageFailure, '外部失败不影响页面其他内容');
+  assert.equal(forwardDetailPage.data.shareText, shareTextBeforePageFailure);
+  assert.equal(forwardDetailPage.data.activity.id, activity1Id);
+  mockForwardMode = 'ok';
+  const clipBeforeCopyAfterForwardFail = clipboardCalls.length;
+  forwardDetailPage.copyShareText();
+  assert.equal(clipboardCalls.length, clipBeforeCopyAfterForwardFail + 1, '转发失败后复制文字兜底仍可用');
+  assert.equal(clipboardCalls.at(-1), forwardDetailPage.data.shareText);
+
   console.log('Staff jielong smoke test passed');
 } finally {
+  mockForwardServer.closeAllConnections?.();
+  await new Promise((resolve) => mockForwardServer.close(resolve));
   await server.shutdown();
 }

@@ -44,6 +44,11 @@ export function loadConfig(env = process.env) {
       // exposed through VITE_* variables or any unauthenticated endpoint.
       accessCode: customStaffCode || DEFAULT_STAFF_ACCESS_CODE,
       usingDefaultCode: !customStaffCode,
+      // 员工接龙「转发」的外部 HTTP 目标。留空表示尚未配置：接口返回
+      // configured:false，不发送任何外部请求。token 可选，只保存在服务端。
+      forwardUrl: String(env.JIELONG_FORWARD_URL || '').trim(),
+      forwardToken: String(env.JIELONG_FORWARD_TOKEN || '').trim(),
+      forwardTimeoutMs: int(env.JIELONG_FORWARD_TIMEOUT_MS, 5000, 100),
     },
     auth: {
       mode: authMode,

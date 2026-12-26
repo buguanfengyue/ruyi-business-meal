@@ -7,6 +7,9 @@ const COPY_UNDECLARED_MESSAGE = '当前《用户隐私保护指引》尚未声�
 const COPY_PRIVACY_REJECT_MESSAGE = '需先同意隐私保护指引才能复制';
 const COPY_FAILED_MESSAGE = '复制失败，可长按下方文字手动复制';
 const COPY_UNDECLARED_RE = /api scope is not declared|not declared in the privacy agreement|scope is not declared/i;
+const FORWARD_UNCONFIGURED_MESSAGE = '转发目标尚未配置，待服务端配置后可用';
+const FORWARD_SUCCESS_MESSAGE = '接龙已转发';
+const FORWARD_FAILED_FALLBACK = '转发失败，请稍后重试';
 
 function fallbackEntryText(entry, index) {
   const note = entry.note ? `（${entry.note}）` : '';
@@ -44,6 +47,9 @@ Page({
     submitting: false,
     cancelling: false,
     closing: false,
+    forwarding: false,
+    forwardNotice: '',
+    forwardNoticeType: '',
     privacyShow: false,
     privacyContractName: '',
     privacyNeedAuth: false,
@@ -226,6 +232,8 @@ Page({
       deadlineText: formatTime(activity.deadline),
       closed: Boolean(activity.closed),
       closedAtText: activity.closedAt ? formatTime(activity.closedAt) : '',
+      forwardNotice: '',
+      forwardNoticeType: '',
     });
   },
 
@@ -466,6 +474,41 @@ Page({
 
   closeCopyFallback() {
     this.setData({ copyFallbackShow: false, copyFallbackText: '', copyError: '' });
+  },
+
+  async forwardActivity() {
+    if (this.data.forwarding || !this.data.activity) return;
+    const entries = this.data.entries || [];
+    if (!entries.length) {
+      const message = '暂无接龙记录';
+      this.setData({ forwardNotice: message, forwardNoticeType: 'info' });
+      toast(message);
+      return;
+    }
+    this.setData({ forwarding: true, forwardNotice: '', forwardNoticeType: '' });
+    try {
+      const data = await request(`/api/staff/jielong/activities/${encodeURIComponent(this.id)}/forward`, {
+        method: 'POST',
+      });
+      if (data && data.forwarded) {
+        this.setData({ forwardNotice: FORWARD_SUCCESS_MESSAGE, forwardNoticeType: 'success' });
+        toast(FORWARD_SUCCESS_MESSAGE);
+        return;
+      }
+      // configured:false 表示服务端尚未配置转发目标，不是失败，使用中性提示。
+      const message = data && data.configured === false
+        ? FORWARD_UNCONFIGURED_MESSAGE
+        : (data && data.message) || FORWARD_UNCONFIGURED_MESSAGE;
+      this.setData({ forwardNotice: message, forwardNoticeType: 'info' });
+      toast(message);
+    } catch (error) {
+      // 外部转发失败只在名单卡片内提示，不影响页面其他内容。
+      const message = describeStaffError(error) || FORWARD_FAILED_FALLBACK;
+      this.setData({ forwardNotice: message, forwardNoticeType: 'error' });
+      toast(message);
+    } finally {
+      this.setData({ forwarding: false });
+    }
   },
 
   copyShareText() {

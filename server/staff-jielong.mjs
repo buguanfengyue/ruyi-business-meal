@@ -1,5 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { httpError, readJson, validPhone } from './http.mjs';
+import { httpError, json, readJson, validPhone } from './http.mjs';
 
 /**
  * Employee-only fixed-format jielong (接龙) inside the mini-program.
@@ -548,6 +548,83 @@ export function createStaffService({ db, config, services }) {
     return { activity: presentActivity(getActivityRow(activityId), listEntries(activityId), user, { withEntries: true }) };
   }
 
+  /**
+   * Forward the current full jielong text to the configured external endpoint
+   * (JIELONG_FORWARD_URL). Closed/ended activities can still be forwarded since
+   * this only reads the current roster. When the URL is empty it is treated as
+   * "not configured yet": return 200 configured:false and never call out.
+   */
+  async function forwardActivity(user, staff, activityId) {
+    const row = getActivityRow(activityId);
+    const activity = presentActivity(row, listEntries(activityId), user, { withEntries: true });
+    const forwardedAt = nowIso();
+    const payload = {
+      event: 'staff_jielong_forward',
+      activityId: activity.id,
+      title: activity.title,
+      text: activity.shareText,
+      entries: activity.entries.map((entry) => ({
+        seq: entry.seq,
+        name: entry.name,
+        optionLabel: entry.optionLabel,
+        quantity: entry.quantity,
+        note: entry.note,
+        text: entry.text,
+      })),
+      summary: activity.summary,
+      forwardedBy: { id: staff?.id || '', name: staff?.name || '' },
+      forwardedAt,
+    };
+    const auditForward = (detail) => services?.audit?.(`staff:${user.id}`, 'jielong.forward', activityId, detail);
+    const settings = config.staff || {};
+    const targetUrl = text(settings.forwardUrl);
+    if (!targetUrl) {
+      auditForward({ configured: false, forwarded: false });
+      return {
+        forwarded: false,
+        configured: false,
+        message: '转发目标尚未配置，待服务端配置 JIELONG_FORWARD_URL 后可用',
+      };
+    }
+
+    const token = text(settings.forwardToken);
+    const configuredTimeout = Number(settings.forwardTimeoutMs);
+    const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout >= 100
+      ? Math.floor(configuredTimeout)
+      : 5000;
+    const headers = { 'content-type': 'application/json' };
+    if (token) headers.authorization = `Bearer ${token}`;
+
+    let response;
+    try {
+      response = await fetch(targetUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      auditForward({ configured: true, forwarded: false, reason: timedOut ? 'timeout' : 'network' });
+      throw httpError(
+        502,
+        'FORWARD_FAILED',
+        timedOut ? '转发超时，请稍后重试' : '转发失败，无法连接转发目标，请稍后重试',
+      );
+    }
+    try {
+      await response.text();
+    } catch {
+      // Response body is not needed; only the status decides success.
+    }
+    if (!response.ok) {
+      auditForward({ configured: true, forwarded: false, reason: 'http_error', status: response.status });
+      throw httpError(502, 'FORWARD_FAILED', `转发失败：转发目标返回 HTTP ${response.status}`);
+    }
+    auditForward({ configured: true, forwarded: true, status: response.status });
+    return { forwarded: true, configured: true, status: response.status };
+  }
+
   function listPackages() {
     const categories = services.listCategories();
     const categoryMap = new Map(categories.map((category) => [category.id, category]));
@@ -588,6 +665,7 @@ export function createStaffService({ db, config, services }) {
     updateEntry,
     cancelEntry,
     closeActivity,
+    forwardActivity,
   };
 }
 
@@ -656,5 +734,14 @@ export function registerStaffJielongRoutes(router, { db, config, services, auth,
   router.post('/api/staff/jielong/activities/:id/close', ({ req, params }) => {
     const { user } = requireStaff(req);
     return staffService.closeActivity(user, params.id);
+  });
+
+  router.post('/api/staff/jielong/activities/:id/forward', async ({ req, res, params }) => {
+    const { user, staff } = requireStaff(req);
+    const result = await staffService.forwardActivity(user, staff, params.id);
+    // Write directly so the external `status` field is kept (the router treats
+    // a top-level `status` on returned payloads as the HTTP response status).
+    json(res, 200, { ok: true, ...result });
+    return undefined;
   });
 }
