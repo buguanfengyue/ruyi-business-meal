@@ -38,7 +38,7 @@
 - `pages/auth/auth.js` 调用 `wx.login`，把临时 code 发给 `/api/auth/login`。
 - 用户点击手机号按钮后，`event.detail.code` 发给 `/api/auth/phone`，服务端再调用微信手机号接口。
 - 服务端 session token 保存在小程序本地 storage；AppSecret 只存在云端环境变量。
-- 骑手端当前只使用 `wx.getLocation`（gcj02）每 9 秒轮询上报位置，需要在小程序后台开通 `getLocation`，并在《用户隐私保护指引》中声明「收集你的位置信息」。持续定位接口 `wx.startLocationUpdate` / `wx.onLocationChange` 暂未申请下来，已从代码与 `app.json` 中移除，待权限申请通过后再重新接入；申请说明见仓库根目录 `docs/rider-location-application.md`。
+- 骑手端当前只使用 `wx.getLocation`（gcj02）每 9 秒轮询上报位置，需要在小程序后台开通 `getLocation`，并在《用户隐私保护指引》中声明「收集你的位置信息」。持续定位相关接口暂未申请下来，已从代码与 `app.json` 中移除，待权限申请通过后再重新接入；申请说明见仓库根目录 `docs/rider-location-application.md`。
 
 ## 当前本地 API
 
