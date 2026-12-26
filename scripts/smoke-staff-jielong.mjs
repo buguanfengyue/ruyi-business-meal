@@ -110,6 +110,18 @@ globalThis.wx = {
       failWith({ errMsg: 'setClipboardData:fail system error' });
       return;
     }
+    if (clipboardMode === 'undeclared') {
+      failWith({ errno: 112, errMsg: 'setClipboardData:fail api scope is not declared in the privacy agreement' });
+      return;
+    }
+    if (clipboardMode === 'errno112') {
+      failWith({ errno: 112, errMsg: 'setClipboardData:fail system error' });
+      return;
+    }
+    if (clipboardMode === 'undeclared-text') {
+      failWith({ errMsg: 'setClipboardData:fail not declared in the privacy agreement' });
+      return;
+    }
     if (clipboardMode === 'privacy' && !privacyAgreed) {
       const resolve = (result) => {
         if (result && result.event === 'agree') {
@@ -257,6 +269,10 @@ try {
   assert.match(detailWxml, /user-select="\{\{true\}\}"/);
   assert.match(detailWxml, /\{\{copyFallbackText\}\}/);
   assert.match(detailWxml, /bindtap="closeCopyFallback"/);
+  assert.match(detailWxml, /手动复制/);
+  assert.match(detailWxml, /读取你的剪切板/);
+  assert.match(detailWxml, /copy-fallback-hint/);
+  assert.match(detailWxml, />关闭</);
   const orderHead = detailWxml.indexOf('head-card');
   const orderForm = detailWxml.indexOf('id="order-form"');
   const orderMy = detailWxml.indexOf('my-card');
@@ -270,7 +286,10 @@ try {
   assert.match(detailJs, /已复制，可直接粘贴到微信发送/);
   assert.match(detailJs, /暂无接龙记录/);
   assert.match(detailJs, /需先同意隐私保护指引才能复制/);
-  assert.match(detailJs, /复制失败，请长按下方文字手动复制/);
+  assert.match(detailJs, /当前《用户隐私保护指引》尚未声明剪切板用途，审核通过后即可一键复制；也可先长按下方接龙文字手动复制/);
+  assert.match(detailJs, /复制失败，可长按下方文字手动复制/);
+  assert.match(detailJs, /api scope is not declared/);
+  assert.ok(!detailJs.includes("title: '复制提示'"), '复制失败不再用 showModal 叠加兜底区');
   assert.match(detailJs, /handlePrivacyRequest/);
   assert.match(detailJs, /onPrivacyAgree/);
   assert.match(detailJs, /onPrivacyDisagree/);
@@ -1059,8 +1078,9 @@ try {
   // 拒绝隐私授权：明确提示需先同意，并展示可长按手动复制的兜底文字。
   privacyAgreed = false;
   clipboardMode = 'privacy';
-  const modalBeforeReject = modalCalls.filter((title) => title === '复制提示').length;
   const copiedToastsBeforeReject = toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length;
+  const modalCountBeforeReject = modalCalls.length;
+  const toastCountBeforeReject = toastTitles().length;
   detailPage.copyShareText();
   await wait(0);
   assert.equal(detailPage.data.privacyShow, true);
@@ -1069,23 +1089,51 @@ try {
   assert.equal(detailPage.data.copyError, '需先同意隐私保护指引才能复制');
   assert.equal(detailPage.data.copyFallbackShow, true, '拒绝隐私授权后展示手动复制兜底');
   assert.equal(detailPage.data.copyFallbackText, detailPage.data.shareText);
-  assert.ok(toastTitles().includes('需先同意隐私保护指引才能复制'));
   assert.equal(toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length, copiedToastsBeforeReject, '拒绝时不提示复制成功');
-  assert.equal(modalCalls.filter((title) => title === '复制提示').length, modalBeforeReject + 1, '拒绝时只弹一次兜底提示');
+  assert.equal(modalCalls.length, modalCountBeforeReject, '拒绝时不再用 showModal 叠加在兜底区上');
+  assert.equal(toastTitles().length, toastCountBeforeReject, '拒绝时只用兜底区展示提示，不叠 toast');
   detailPage.closeCopyFallback();
   assert.equal(detailPage.data.copyFallbackShow, false);
   assert.equal(detailPage.data.copyError, '');
   assert.equal(detailPage.data.copyFallbackText, '');
 
-  // 其它复制失败（如系统错误）：同样展示可长按手动复制的兜底，而不是只 toast 失败。
+  // 隐私指引未声明剪切板用途（errno 112 / api scope is not declared）：准确提示不是用户拒绝，并展示兜底区。
   privacyAgreed = true;
+  await detailPage.refreshPrivacySetting();
+  assert.equal(detailPage.data.privacyNeedAuth, false);
+  for (const mode of ['undeclared', 'errno112', 'undeclared-text']) {
+    clipboardMode = mode;
+    const modalCountBefore = modalCalls.length;
+    const toastCountBefore = toastTitles().length;
+    detailPage.copyShareText();
+    assert.equal(detailPage.data.privacyShow, false, '系统能力未声明时不应误弹隐私授权');
+    assert.equal(
+      detailPage.data.copyError,
+      '当前《用户隐私保护指引》尚未声明剪切板用途，审核通过后即可一键复制；也可先长按下方接龙文字手动复制',
+      `${mode}: 准确区分未声明剪切板与用户拒绝`,
+    );
+    assert.equal(detailPage.data.copyFallbackShow, true);
+    assert.equal(detailPage.data.copyFallbackText, detailPage.data.shareText);
+    assert.equal(modalCalls.length, modalCountBefore, `${mode}: 不再叠加 showModal`);
+    assert.equal(toastTitles().length, toastCountBefore, `${mode}: 失败只用兜底区展示，不叠 toast`);
+    assert.ok(!toastTitles().includes('需先同意隐私保护指引才能复制'), `${mode}: 不把系统能力问题说成用户拒绝`);
+    detailPage.closeCopyFallback();
+    assert.equal(detailPage.data.copyFallbackShow, false);
+    assert.equal(detailPage.data.copyError, '');
+    assert.equal(detailPage.data.copyFallbackText, '');
+  }
+
+  // 其它复制失败（如系统错误）：提示「复制失败，可长按下方文字手动复制」并展示可长按文字兜底。
   clipboardMode = 'fail';
+  const modalCountBeforeFail = modalCalls.length;
+  const toastCountBeforeFail = toastTitles().length;
   detailPage.copyShareText();
-  assert.equal(detailPage.data.copyError, '复制失败，请长按下方文字手动复制');
+  assert.equal(detailPage.data.copyError, '复制失败，可长按下方文字手动复制');
   assert.equal(detailPage.data.copyFallbackShow, true);
   assert.equal(detailPage.data.copyFallbackText, detailPage.data.shareText);
-  assert.ok(toastTitles().includes('复制失败，请长按下方文字手动复制'));
-  assert.ok(modalCalls.includes('复制提示'));
+  assert.equal(modalCalls.length, modalCountBeforeFail, '普通失败不再叠加 showModal');
+  assert.equal(toastTitles().length, toastCountBeforeFail, '普通失败只用兜底区展示，不叠 toast');
+  assert.ok(modalCalls.every((title) => title !== '复制提示'));
 
   // 恢复普通复制模式，后续关闭/截止后复制用例仍可直接成功。
   clipboardMode = 'ok';

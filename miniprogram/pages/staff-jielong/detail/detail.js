@@ -3,6 +3,11 @@ const { formatTime, toast } = require('../../../utils/format');
 const { getPrivacySetting } = require('../../../utils/wechat-auth');
 const { FIXED_FORMAT_TEXT, describeStaffError, isLoggedOutError } = require('../../../utils/staff-jielong');
 
+const COPY_UNDECLARED_MESSAGE = '当前《用户隐私保护指引》尚未声明剪切板用途，审核通过后即可一键复制；也可先长按下方接龙文字手动复制';
+const COPY_PRIVACY_REJECT_MESSAGE = '需先同意隐私保护指引才能复制';
+const COPY_FAILED_MESSAGE = '复制失败，可长按下方文字手动复制';
+const COPY_UNDECLARED_RE = /api scope is not declared|not declared in the privacy agreement|scope is not declared/i;
+
 function fallbackEntryText(entry, index) {
   const note = entry.note ? `（${entry.note}）` : '';
   return `${entry.seq || index + 1}. ${entry.name} ${entry.optionLabel} ${entry.quantity}份${note}`;
@@ -126,7 +131,7 @@ Page({
     this._copying = false;
     this.setData({ privacyShow: false });
     if (resolve) resolve({ event: 'disagree' });
-    this.showCopyFallback('需先同意隐私保护指引才能复制');
+    this.showCopyFallback(COPY_PRIVACY_REJECT_MESSAGE);
   },
 
   async load() {
@@ -451,22 +456,12 @@ Page({
 
   showCopyFallback(message) {
     const text = String(this.data.shareText || '').trim();
-    const already = this.data.copyFallbackShow && this.data.copyError === message;
     this.setData({
       copyFallbackShow: Boolean(text),
       copyFallbackText: text,
       copyError: message,
     });
-    if (already) return;
-    toast(message);
-    if (typeof wx.showModal === 'function') {
-      wx.showModal({
-        title: '复制提示',
-        content: `${message}。可长按页面中的接龙文字手动全选复制。`,
-        showCancel: false,
-        confirmText: '知道了',
-      });
-    }
+    // 只在名单卡片内展示兜底区（错误原因 + 可长按文字 + 关闭按钮），不再叠加 toast / showModal。
   },
 
   closeCopyFallback() {
@@ -490,13 +485,24 @@ Page({
     const fail = (err) => {
       this._copying = false;
       const errMsg = (err && (err.errMsg || err.message)) || '';
-      const rejected = Boolean(this._privacyRejected) || /privacy|deny|auth/i.test(errMsg);
-      const message = rejected ? '需先同意隐私保护指引才能复制' : '复制失败，请长按下方文字手动复制';
+      const errno = err && (err.errno !== undefined ? err.errno : err.errcode);
+      let message;
+      if (this._privacyRejected) {
+        message = COPY_PRIVACY_REJECT_MESSAGE;
+      } else if (errno === 112 || COPY_UNDECLARED_RE.test(errMsg)) {
+        // 例如 errno 112「setClipboardData:fail api scope is not declared in the privacy agreement」：
+        // 表示当前生效的《用户隐私保护指引》尚未声明剪切板用途，不是用户拒绝授权。
+        message = COPY_UNDECLARED_MESSAGE;
+      } else if (/privacy|deny|auth/i.test(errMsg)) {
+        message = COPY_PRIVACY_REJECT_MESSAGE;
+      } else {
+        message = COPY_FAILED_MESSAGE;
+      }
       this._privacyRejected = false;
       this.showCopyFallback(message);
     };
     if (typeof wx.setClipboardData !== 'function') {
-      this.showCopyFallback('当前微信版本不支持一键复制，请长按下方文字手动复制');
+      this.showCopyFallback(COPY_FAILED_MESSAGE);
       return;
     }
     this._copying = true;
