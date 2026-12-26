@@ -19,6 +19,8 @@ Page({
     busy: false,
     paying: false,
     riderLocation: null,
+    riderMapCenter: null,
+    riderMarkers: [],
     riderStatusText: '',
     riderUpdatedText: '',
     riderAccuracyText: '',
@@ -72,6 +74,12 @@ Page({
     const total = Number(order.totals.total) || 0;
     const rider = order.rider || null;
     const riderLocation = rider ? this.normalizeRiderLocation(order.riderLocation) : null;
+    // The order's address snapshot only stores id/name/phone/detail (no
+    // latitude/longitude), so only the rider marker is shown for now.
+    const riderMapCenter = riderLocation
+      ? { latitude: riderLocation.latitude, longitude: riderLocation.longitude }
+      : null;
+    const riderMarkers = riderLocation ? this.buildRiderMarkers(riderLocation, rider) : [];
     this.setData({
       order: Object.assign({}, order, {
         hint: HINTS[order.status] || '',
@@ -89,6 +97,8 @@ Page({
         zeroPay: total === 0,
       }),
       riderLocation,
+      riderMapCenter,
+      riderMarkers,
       riderStatusText: rider ? (rider.status === 'delivering' ? '骑手配送中' : '骑手已接单') : '',
       riderUpdatedText: riderLocation && riderLocation.updatedAt ? formatTime(riderLocation.updatedAt) : '',
       riderAccuracyText: riderLocation && riderLocation.accuracy != null && riderLocation.accuracy > 0
@@ -97,6 +107,32 @@ Page({
       riderError: '',
     });
     this.syncRiderPolling();
+  },
+
+  buildRiderMarkers(location, rider) {
+    if (!location) return [];
+    const riderName = rider && rider.name ? String(rider.name) : '';
+    // Stable marker id keeps the same marker while polling moves it, so the
+    // native map updates in place instead of flickering/rebuilding.
+    return [{
+      id: 1,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      title: '骑手',
+      iconPath: '/images/ui/location.png',
+      width: 32,
+      height: 32,
+      callout: {
+        content: riderName ? `骑手 ${riderName}` : '骑手',
+        color: '#ffffff',
+        fontSize: 12,
+        borderRadius: 8,
+        bgColor: '#d91e26',
+        padding: 6,
+        display: 'ALWAYS',
+        textAlign: 'center',
+      },
+    }];
   },
 
   normalizeRiderLocation(loc) {

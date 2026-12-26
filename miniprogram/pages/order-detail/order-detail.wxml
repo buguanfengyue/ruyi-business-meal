@@ -16,13 +16,24 @@
         <view wx:if="{{riderPolling}}" class="rider-badge">自动刷新中</view>
       </view>
       <view wx:if="{{order.rider && order.rider.name}}" class="label rider-name">{{order.rider.name}} 为您配送</view>
+      <view wx:if="{{riderLocation}}" class="rider-map-wrap">
+        <map
+          id="riderMap"
+          class="rider-map"
+          latitude="{{riderMapCenter.latitude}}"
+          longitude="{{riderMapCenter.longitude}}"
+          scale="16"
+          markers="{{riderMarkers}}"
+          show-location="{{false}}"
+        ></map>
+      </view>
       <view wx:if="{{riderLocation}}" class="rider-info">
         <view class="rider-time">最后更新：{{riderUpdatedText}}</view>
         <view wx:if="{{riderAccuracyText}}" class="label">{{riderAccuracyText}}</view>
       </view>
       <view wx:else class="rider-empty">骑手位置暂未上报，页面会自动刷新</view>
       <view wx:if="{{riderError}}" class="rider-error">{{riderError}}</view>
-      <button class="btn-red rider-btn" bindtap="openRiderLocation">查看骑手位置</button>
+      <button class="btn-red rider-btn" bindtap="openRiderLocation">在地图中打开/导航</button>
     </view>
     <view class="card">
       <view class="bold">如一商务餐</view>

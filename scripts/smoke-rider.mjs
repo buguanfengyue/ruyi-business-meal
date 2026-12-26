@@ -459,9 +459,18 @@ try {
   const orderDetailWxml = fs.readFileSync(path.join(mpRoot, 'pages/order-detail/order-detail.wxml'), 'utf8');
   const orderDetailWxss = fs.readFileSync(path.join(mpRoot, 'pages/order-detail/order-detail.wxss'), 'utf8');
   assert.match(orderDetailWxml, /order\.rider/);
-  assert.match(orderDetailWxml, /查看骑手位置/);
+  assert.match(orderDetailWxml, /在地图中打开\/导航/);
   assert.match(orderDetailWxml, /bindtap="openRiderLocation"/);
+  assert.ok((orderDetailWxml.match(/<map\b/g) || []).length === 1, '骑手卡片内嵌单个原生 map 组件');
+  assert.match(orderDetailWxml, /wx:if="\{\{riderLocation\}\}" class="rider-map-wrap"/, '无骑手位置时不渲染空地图');
+  assert.ok(!orderDetailWxml.includes('wx:if="{{riderMapCenter}}"'), '地图节点不随坐标轮询反复销毁重建');
+  assert.match(orderDetailWxml, /<map[\s\S]*latitude="\{\{riderMapCenter\.latitude\}\}"[\s\S]*longitude="\{\{riderMapCenter\.longitude\}\}"/);
+  assert.match(orderDetailWxml, /markers="\{\{riderMarkers\}\}"/);
+  assert.ok(orderDetailWxml.includes('骑手位置暂未上报，页面会自动刷新'));
+  assert.ok(orderDetailWxml.includes('最后更新：{{riderUpdatedText}}'));
+  assert.ok(orderDetailWxml.includes('{{riderAccuracyText}}'));
   assert.ok(orderDetailWxss.includes('.rider-card'));
+  assert.match(orderDetailWxss, /\.rider-map\s*\{[^}]*width:\s*100%;[^}]*height:\s*200px;/, 'map 组件设置明确宽高以在开发者工具渲染');
   assert.match(orderDetailJs, /wx\.openLocation/);
   assert.match(orderDetailJs, /setInterval/);
   assert.match(orderDetailJs, /clearInterval/);
@@ -499,6 +508,9 @@ try {
   assert.equal(activeOrder.rider.status, 'assigned');
   assert.equal(activeOrder.rider.name, orderBRow.rider_name);
   assert.equal(activeOrder.rider.phone, undefined, '不暴露骑手手机号');
+  assert.ok(activeOrder.address && activeOrder.address.detail, '订单地址快照包含收货地址');
+  assert.equal(activeOrder.address.latitude, undefined, '订单地址数据无经纬度，仅展示骑手 marker');
+  assert.equal(activeOrder.address.longitude, undefined);
   assert.ok(activeOrder.riderLocation, '骑手接单后订单详情返回骑手位置');
   assert.ok(Math.abs(activeOrder.riderLocation.latitude - orderBRow.rider_lat) < 1e-9);
   assert.ok(Math.abs(activeOrder.riderLocation.longitude - orderBRow.rider_lng) < 1e-9);
@@ -559,6 +571,18 @@ try {
     assert.ok(Math.abs(detail.data.riderLocation.latitude - 36.075) < 1e-9);
     assert.ok(Math.abs(detail.data.riderLocation.longitude - 120.392) < 1e-9);
     assert.equal(detail.data.riderLocation.accuracy, 6);
+    assert.ok(detail.data.riderMapCenter, '有骑手位置时生成内嵌地图中心');
+    assert.ok(Math.abs(detail.data.riderMapCenter.latitude - 36.075) < 1e-9);
+    assert.ok(Math.abs(detail.data.riderMapCenter.longitude - 120.392) < 1e-9);
+    assert.ok(Array.isArray(detail.data.riderMarkers) && detail.data.riderMarkers.length === 1, '地图生成骑手 marker');
+    const riderMarker = detail.data.riderMarkers[0];
+    assert.equal(riderMarker.id, 1, '骑手 marker 使用稳定 id');
+    assert.ok(Math.abs(riderMarker.latitude - 36.075) < 1e-9);
+    assert.ok(Math.abs(riderMarker.longitude - 120.392) < 1e-9);
+    assert.equal(riderMarker.iconPath, '/images/ui/location.png');
+    assert.match(riderMarker.callout.content, /骑手/);
+    assert.equal(riderMarker.callout.display, 'ALWAYS', '骑手气泡常显');
+    assert.ok(riderMarker.callout.bgColor);
     assert.equal(detail.data.riderStatusText, '骑手配送中');
     assert.match(detail.data.riderUpdatedText, /\d{2}-\d{2} \d{2}:\d{2}/);
     assert.match(detail.data.riderAccuracyText, /6 米/);
@@ -586,6 +610,20 @@ try {
     assert.ok(Math.abs(detail.data.riderLocation.latitude - 36.079) < 1e-9);
     assert.ok(Math.abs(detail.data.riderLocation.longitude - 120.396) < 1e-9);
     assert.match(detail.data.riderAccuracyText, /5 米/);
+    assert.ok(Math.abs(detail.data.riderMapCenter.latitude - 36.079) < 1e-9, '轮询更新地图中心');
+    assert.ok(Math.abs(detail.data.riderMapCenter.longitude - 120.396) < 1e-9);
+    assert.equal(detail.data.riderMarkers.length, 1);
+    assert.equal(detail.data.riderMarkers[0].id, 1, '轮询更新时 marker id 保持不变');
+    assert.ok(Math.abs(detail.data.riderMarkers[0].latitude - 36.079) < 1e-9, '轮询更新骑手 marker 坐标');
+    assert.ok(Math.abs(detail.data.riderMarkers[0].longitude - 120.396) < 1e-9);
+    assert.match(detail.data.riderMarkers[0].callout.content, /骑手/);
+
+    // The openLocation entry keeps working and uses the freshest rider position.
+    const callsBeforeLatest = openLocationCalls.length;
+    await detail.openRiderLocation();
+    assert.equal(openLocationCalls.length, callsBeforeLatest + 1, '保留 openLocation 导航入口');
+    assert.ok(Math.abs(openLocationCalls.at(-1).latitude - 36.079) < 1e-9);
+    assert.ok(Math.abs(openLocationCalls.at(-1).longitude - 120.396) < 1e-9);
 
     // Poll failures keep the order detail intact and only flag the rider location.
     const savedId = detail.id;
@@ -595,10 +633,13 @@ try {
     assert.equal(detail.data.error, '');
     assert.equal(detail.data.order.id, orderB);
     assert.ok(Math.abs(detail.data.riderLocation.latitude - 36.079) < 1e-9, '失败时保留上次位置');
+    assert.ok(Math.abs(detail.data.riderMapCenter.latitude - 36.079) < 1e-9, '失败时保留地图中心');
+    assert.ok(Math.abs(detail.data.riderMarkers[0].latitude - 36.079) < 1e-9, '失败时保留地图 marker');
     detail.id = savedId;
     await detail.pollRiderLocation();
     assert.equal(detail.data.riderError, '');
     assert.ok(Math.abs(detail.data.riderLocation.latitude - 36.079) < 1e-9);
+    assert.ok(Math.abs(detail.data.riderMapCenter.latitude - 36.079) < 1e-9);
 
     // Map open failure shows a friendly toast without breaking the page.
     openLocationMode = 'fail';
@@ -606,6 +647,7 @@ try {
     await detail.openRiderLocation();
     assert.equal(openLocationCalls.length, callsBeforeFail + 1);
     assert.ok(log.some((entry) => entry[0] === 'toast' && /地图打开失败/.test(entry[1])));
+    assert.ok(detail.data.riderMapCenter, '地图打开失败不影响内嵌地图');
     openLocationMode = 'ok';
 
     // Hiding the page stops the timer; coming back restarts it.
@@ -638,6 +680,8 @@ try {
     assert.equal(detail2.data.error, '');
     assert.ok(detail2.data.order.rider);
     assert.equal(detail2.data.riderLocation, null);
+    assert.equal(detail2.data.riderMapCenter, null, '位置暂无时不生成地图中心');
+    assert.deepEqual(detail2.data.riderMarkers, [], '位置暂无时不生成 marker（不显示空地图）');
     assert.equal(detail2.data.riderStatusText, '骑手已接单');
     assert.equal(detail2.data.riderError, '');
     const callsBeforeNoLoc = openLocationCalls.length;
@@ -662,6 +706,8 @@ try {
     await wait(250);
     assert.equal(detail2.data.order.status, 'completed');
     assert.equal(detail2.data.riderLocation, null);
+    assert.equal(detail2.data.riderMapCenter, null);
+    assert.deepEqual(detail2.data.riderMarkers, []);
     assert.equal(detail2.data.riderStatusText, '');
     assert.equal(detail2.data.riderPolling, false);
     assert.equal(detail2._pollTimer, null, '送达后不启动轮询');
