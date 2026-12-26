@@ -15,10 +15,12 @@ const RIDER_POLL_MS = 12000;
 // Embedded map viewport tuning: keep markers and their callouts away from the
 // edges when centering on both the rider and the delivery address.
 const MAP_WIDTH_PX = 320;
-const MAP_HEIGHT_PX = 230;
+const MAP_HEIGHT_PX = 240;
 const MAP_PADDING_X_PX = 72;
-const MAP_PADDING_TOP_PX = 64;
-const MAP_PADDING_BOTTOM_PX = 40;
+// Symmetric vertical margin around the two-point midpoint: the pin is 35px
+// tall with its tip anchored at the coordinate, plus the callout above it.
+const MAP_PADDING_TOP_PX = 68;
+const MAP_PADDING_BOTTOM_PX = 68;
 const MAP_MIN_SCALE = 3;
 const MAP_MAX_SCALE = 19;
 const DEFAULT_MAP_SCALE = 16;
@@ -144,9 +146,9 @@ Page({
         longitude: location.longitude,
         title: '骑手',
         iconPath: '/images/ui/location-rider.png',
-        width: 24,
-        height: 24,
-        anchor: { x: 0.5, y: 0.5 },
+        width: 28,
+        height: 35,
+        anchor: { x: 0.5, y: 1 },
         callout: {
           content: riderName ? `骑手 ${riderName}` : '骑手',
           color: '#ffffff',
@@ -172,9 +174,9 @@ Page({
       longitude: location.longitude,
       title: '收货地址',
       iconPath: '/images/ui/location-address.png',
-      width: 24,
-      height: 24,
-      anchor: { x: 0.5, y: 0.5 },
+      width: 28,
+      height: 35,
+      anchor: { x: 0.5, y: 1 },
       callout: {
         content,
         color: '#ffffff',

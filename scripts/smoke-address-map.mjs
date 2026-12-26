@@ -1,7 +1,7 @@
 // Address coordinates + customer order-detail map smoke test.
 // Covers mini-program address page coordinate capture (chooseLocation / choosePoi),
 // WeChat import (no coordinates), order snapshot/API visibility, and the two-marker
-// map (rider + address midpoint/scale/legend) plus legacy order compatibility.
+// map (flat teardrop pins + midpoint/scale/legend) plus legacy order compatibility.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -228,23 +228,23 @@ try {
   assert.ok(riderMarker && addressMarker);
   assert.ok(Math.abs(riderMarker.latitude - 36.063) < 1e-9);
   assert.equal(riderMarker.iconPath, '/images/ui/location-rider.png');
-  assert.equal(riderMarker.width, 24);
-  assert.equal(riderMarker.height, 24);
-  assert.deepEqual(riderMarker.anchor, { x: 0.5, y: 0.5 });
+  assert.equal(riderMarker.width, 28);
+  assert.equal(riderMarker.height, 35);
+  assert.deepEqual(riderMarker.anchor, { x: 0.5, y: 1 }, '底部尖端对准坐标');
   assert.equal(riderMarker.callout.bgColor, '#d91e26');
   assert.match(riderMarker.callout.content, /^骑手( \S+)?$/);
   assert.ok(Math.abs(addressMarker.latitude - 36.061) < 1e-9);
   assert.ok(Math.abs(addressMarker.longitude - 120.381) < 1e-9);
   assert.equal(addressMarker.iconPath, '/images/ui/location-address.png');
-  assert.equal(addressMarker.width, 24);
-  assert.equal(addressMarker.height, 24);
-  assert.deepEqual(addressMarker.anchor, { x: 0.5, y: 0.5 });
+  assert.equal(addressMarker.width, 28);
+  assert.equal(addressMarker.height, 35);
+  assert.deepEqual(addressMarker.anchor, { x: 0.5, y: 1 }, '底部尖端对准坐标');
   assert.equal(addressMarker.callout.bgColor, '#1f6feb');
   assert.equal(addressMarker.callout.content, '收货地址 赵六', '地址气泡只保留「收货地址 + 收货人」');
   assert.ok(!addressMarker.callout.content.includes('青岛市市南区测试路1号'), '详细地址不进气泡');
   assert.ok(Math.abs(detail.data.riderMapCenter.latitude - 36.062) < 1e-9, '地图中心取两点中点');
   assert.ok(Math.abs(detail.data.riderMapCenter.longitude - 120.382) < 1e-9);
-  assert.equal(detail.data.riderMapScale, 16, '按两点距离计算缩放');
+  assert.equal(detail.data.riderMapScale, 15, '按两点距离计算缩放');
   assert.equal(detail.data.mapLegendText, '红点：骑手 · 蓝点：收货地址');
   assert.equal(detail.data.riderDistanceText, '距收货地址约 286 米');
   // Reported ~400m scenario: midpoint center + scale keeps both markers inside padded viewport.
@@ -253,7 +253,7 @@ try {
   const reportedView = detail.computeMapView(reportedRider, reportedAddress);
   assert.ok(Math.abs(reportedView.center.latitude - 30.65705) < 1e-9);
   assert.ok(Math.abs(reportedView.center.longitude - 104.0687) < 1e-9);
-  assert.equal(reportedView.scale, 16);
+  assert.equal(reportedView.scale, 15);
   assert.equal(detail.formatDistance(detail.distanceMeters(reportedRider, reportedAddress)), '距收货地址约 416 米');
   assert.match(detail.data.riderUpdatedText, /\d{2}-\d{2} \d{2}:\d{2}/);
   assert.match(detail.data.riderAccuracyText, /8 米/);
@@ -303,6 +303,9 @@ try {
   assert.equal(legacyDetail.data.riderMarkers[0].id, 1);
   assert.equal(legacyDetail.data.riderMarkers[0].title, '骑手');
   assert.equal(legacyDetail.data.riderMarkers[0].iconPath, '/images/ui/location-rider.png');
+  assert.equal(legacyDetail.data.riderMarkers[0].width, 28);
+  assert.equal(legacyDetail.data.riderMarkers[0].height, 35);
+  assert.deepEqual(legacyDetail.data.riderMarkers[0].anchor, { x: 0.5, y: 1 });
   assert.ok(legacyDetail.data.riderMapCenter);
   assert.equal(legacyDetail.data.riderMapScale, 16);
   assert.equal(legacyDetail.data.mapLegendText, '红点：骑手');
