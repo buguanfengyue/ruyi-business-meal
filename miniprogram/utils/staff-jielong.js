@@ -67,6 +67,17 @@ function toIsoDeadline(date, time) {
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : '';
 }
 
+/** Default recommended package: 58元·如一科会餐（时令款） if present, else the first one. */
+function pickDefaultRecommendedIndex(packages) {
+  const list = Array.isArray(packages) ? packages : [];
+  if (!list.length) return 0;
+  const index = list.findIndex((item) => {
+    const name = String((item && item.name) || '');
+    return name.includes('58元') && name.includes('时令');
+  });
+  return index >= 0 ? index : 0;
+}
+
 function presentActivityCard(activity) {
   const summary = activity.summary || { totalPeople: 0, totalQuantity: 0, optionCounts: [] };
   const options = activity.options || [];
@@ -98,5 +109,6 @@ module.exports = {
   localDateParts,
   defaultDeadlineParts,
   toIsoDeadline,
+  pickDefaultRecommendedIndex,
   presentActivityCard,
 };

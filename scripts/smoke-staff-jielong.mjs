@@ -13,6 +13,9 @@ import { createApp } from '../server/app.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mpRoot = path.join(root, 'miniprogram');
+// The real mini-program menu (only these four meal sets are sellable packages).
+const PACKAGE_NAMES = ['38元·A招牌套餐', '38元·B时令套餐', '58元·如一科会餐（时令款）', '98元·如一科会餐（轻奢款）'];
+const [PKG_A, PKG_B, PKG_58, PKG_98] = PACKAGE_NAMES;
 const cache = new Map();
 function loadCjs(file) {
   const full = file.endsWith('.js') ? file : `${file}.js`;
@@ -34,6 +37,17 @@ assert.equal(customCfg.staff.usingDefaultCode, false);
 const server = createApp({
   config: loadConfig({ DATABASE_PATH: ':memory:', WECHAT_AUTH_MODE: 'mock' }),
   logger: { log() {}, warn() {}, error: console.error },
+});
+// Simulate local/production menu rows that are NOT sellable meal packages:
+// soup category product, and a disabled legacy 38元A product. The seeded menu
+// already includes 定制餐示例 (id 'd') as an available non-package demo item.
+server.db.tx(() => {
+  const now = new Date().toISOString();
+  server.db.run("INSERT INTO categories (id, label, emoji, sort, created_at) VALUES ('soup', '例汤', '', 2, :now)", { now });
+  server.db.run(`INSERT INTO products (id, category_id, name, price_fen, list_price_fen, description, emoji, image_url, available, sort, created_at, updated_at)
+    VALUES ('soup', 'soup', '例汤', 500, 500, '每日例汤', '', '', 1, 10, :now, :now)`, { now });
+  server.db.run(`INSERT INTO products (id, category_id, name, price_fen, list_price_fen, description, emoji, image_url, available, sort, created_at, updated_at)
+    VALUES ('c', 'a', '38元A套餐：三荤三素+两主食', 3724, 3800, '已下架旧套餐', '', '', 0, 2, :now, :now)`, { now });
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const apiBase = `http://127.0.0.1:${server.address().port}`;
@@ -167,7 +181,16 @@ try {
   assert.match(listWxml, /发起接龙/);
   assert.match(createWxml, /固定格式/);
   assert.match(createWxml, /推荐/);
-  assert.match(createWxml, /添加选项/);
+  assert.match(createWxml, /套餐选项/);
+  assert.match(createWxml, /togglePackage/);
+  assert.match(createWxml, /pickRecommended/);
+  assert.match(createWxml, /packages/);
+  assert.match(createWxml, /至少/);
+  assert.ok(!createWxml.includes('onOptionInput'), '移除自由输入套餐名称的输入框');
+  assert.ok(!createWxml.includes('addOption'), '移除添加自定义选项入口');
+  assert.ok(!createWxml.includes('removeOption'), '移除自定义选项删除入口');
+  assert.ok(!createWxml.includes('placeholder="如：58元套餐"'));
+  assert.ok(createWxml.includes('不支持自由输入'));
   assert.match(detailWxml, /固定格式/);
   assert.match(detailWxml, /推荐/);
   assert.match(detailWxml, /关闭接龙/);
@@ -175,6 +198,10 @@ try {
   assert.match(detailWxml, /提交接龙/);
   assert.match(detailJs, /\/api\/staff\/jielong\/activities/);
   assert.match(createJs, /recommendedIndex/);
+  assert.match(createJs, /\/api\/staff\/jielong\/packages/);
+  assert.ok(!createJs.includes('onOptionInput'), '移除自由输入套餐逻辑');
+  assert.ok(!createJs.includes('addOption'));
+  assert.ok(!createJs.includes('removeOption'));
   const meSource = fs.readFileSync(path.join(mpRoot, 'pages/me/me.js'), 'utf8');
   assert.match(meSource, /员工接龙/);
   assert.match(meSource, /\/pages\/staff-jielong\/verify\/verify/);
@@ -200,6 +227,11 @@ try {
   expectError(await api('/api/staff/jielong/activities', { token: tokenA }), 403, 'STAFF_ONLY');
   expectError(await api('/api/staff/jielong/activities', { method: 'POST', token: tokenA, body: { title: 'x' } }), 403, 'STAFF_ONLY');
   expectError(await api('/api/staff/jielong/activities/jl_missing', { token: tokenA }), 403, 'STAFF_ONLY');
+  expectError(await api('/api/staff/jielong/packages'), 401, 'AUTH_REQUIRED');
+  expectError(await api('/api/staff/jielong/packages', { token: tokenA }), 403, 'STAFF_ONLY');
+  const nonStaffPackages = await api('/api/staff/jielong/packages', { token: tokenE });
+  expectError(nonStaffPackages, 403, 'STAFF_ONLY');
+  assert.ok(!JSON.stringify(nonStaffPackages.data).includes('如一科会餐'), '非员工看不到真实套餐');
 
   const emptyCode = expectError(await api('/api/staff/verify', { method: 'POST', token: tokenA, body: { code: '' } }), 400, 'CODE_REQUIRED');
   assert.match(emptyCode.message, /口令/);
@@ -248,9 +280,53 @@ try {
     assert.match(verified.data.staff.joinedAt, /^\d{4}-\d{2}-\d{2}$/);
   }
 
+  /* ---------- 3b. real menu packages: staff-only, filtered, default recommended ---------- */
+  const packagesRes = await api('/api/staff/jielong/packages', { token: tokenA });
+  assert.equal(packagesRes.status, 200, JSON.stringify(packagesRes.data));
+  assert.deepEqual(
+    packagesRes.data.packages.map((item) => item.name),
+    PACKAGE_NAMES,
+    '只返回真实在售套餐，过滤例汤/定制餐示例/已下架旧套餐',
+  );
+  assert.equal(packagesRes.data.total, 4);
+  assert.equal(packagesRes.data.recommendedIndex, 2, '默认推荐 58元·如一科会餐（时令款）');
+  assert.equal(packagesRes.data.recommendedId, 'b');
+  assert.equal(packagesRes.data.packages.filter((item) => item.recommended).length, 1);
+  assert.equal(packagesRes.data.packages[2].recommended, true);
+  for (const item of packagesRes.data.packages) {
+    assert.ok(item.id);
+    assert.ok(item.name.length <= 20, `真实套餐名称不超过 20 字: ${item.name}=${item.name.length}`);
+    assert.ok(Number.isFinite(item.price));
+  }
+  const packageNamesText = packagesRes.data.packages.map((item) => item.name).join('|');
+  assert.ok(!packageNamesText.includes('例汤'), '过滤例汤');
+  assert.ok(!packageNamesText.includes('定制餐示例'), '过滤定制餐示例');
+  assert.ok(!packageNamesText.includes('三荤三素'), '过滤已下架旧 38 元 A 套餐');
+  assert.ok(!packageNamesText.includes('面食套餐'), '不包含不存在的面食套餐');
+
+  // 没有 58元时令套餐时回退推荐第一个；完全无套餐时返回空列表。
+  server.db.run("UPDATE products SET available = 0 WHERE id = 'b'");
+  const fallbackPackages = await api('/api/staff/jielong/packages', { token: tokenA });
+  assert.equal(fallbackPackages.status, 200);
+  assert.deepEqual(fallbackPackages.data.packages.map((item) => item.name), [PKG_A, PKG_B, PKG_98]);
+  assert.equal(fallbackPackages.data.recommendedIndex, 0, '没有默认推荐套餐时推荐第一个');
+  assert.equal(fallbackPackages.data.packages[0].recommended, true);
+  server.db.run("UPDATE products SET available = 1 WHERE id = 'b'");
+
+  server.db.run('UPDATE products SET available = 0');
+  const noPackages = await api('/api/staff/jielong/packages', { token: tokenA });
+  assert.equal(noPackages.status, 200);
+  assert.deepEqual(noPackages.data.packages, []);
+  assert.equal(noPackages.data.recommendedIndex, 0);
+  assert.equal(noPackages.data.total, 0);
+  server.db.run('UPDATE products SET available = 1');
+  server.db.run("UPDATE products SET available = 0 WHERE id = 'c'");
+  const restoredPackages = await api('/api/staff/jielong/packages', { token: tokenA });
+  assert.equal(restoredPackages.data.recommendedIndex, 2);
+
   /* ---------- 4. create activity validations + fixed format ---------- */
   const futureDeadline = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-  const createBase = { title: '今日员工餐', deadline: futureDeadline, options: ['58元套餐', '38元套餐'], recommendedIndex: 0 };
+  const createBase = { title: '今日员工餐', deadline: futureDeadline, options: [PKG_58, PKG_A], recommendedIndex: 0 };
   expectError(
     await api('/api/staff/jielong/activities', { method: 'POST', token: tokenA, body: { ...createBase, title: '' } }),
     400, 'TITLE_REQUIRED',
@@ -264,7 +340,7 @@ try {
     400, 'INVALID_OPTIONS',
   );
   expectError(
-    await api('/api/staff/jielong/activities', { method: 'POST', token: tokenA, body: { ...createBase, options: ['58元套餐', '58元套餐'] } }),
+    await api('/api/staff/jielong/activities', { method: 'POST', token: tokenA, body: { ...createBase, options: [PKG_58, PKG_58] } }),
     400, 'DUPLICATE_OPTION',
   );
   expectError(
@@ -301,16 +377,16 @@ try {
   assert.equal(activity1.creatorName, '张三');
   assert.equal(activity1.recommendedIndex, 0);
   assert.deepEqual(activity1.options, [
-    { index: 0, label: '58元套餐', recommended: true },
-    { index: 1, label: '38元套餐', recommended: false },
+    { index: 0, label: PKG_58, recommended: true },
+    { index: 1, label: PKG_A, recommended: false },
   ]);
   assert.match(activity1.formatText, /姓名 \+ 套餐 \+ 份数 \+ 备注/);
   assert.deepEqual(activity1.summary, {
     totalPeople: 0,
     totalQuantity: 0,
     optionCounts: [
-      { index: 0, label: '58元套餐', people: 0, quantity: 0 },
-      { index: 1, label: '38元套餐', people: 0, quantity: 0 },
+      { index: 0, label: PKG_58, people: 0, quantity: 0 },
+      { index: 1, label: PKG_A, people: 0, quantity: 0 },
     ],
   });
 
@@ -336,10 +412,10 @@ try {
   assert.equal(joinB1.status, 201, JSON.stringify(joinB1.data));
   assert.equal(joinB1.data.created, true);
   assert.equal(joinB1.data.entry.optionIndex, 0, '未选套餐时默认推荐/第一个选项');
-  assert.equal(joinB1.data.entry.optionLabel, '58元套餐');
+  assert.equal(joinB1.data.entry.optionLabel, PKG_58);
   assert.equal(joinB1.data.entry.quantity, 1, '未填份数默认 1');
   assert.equal(joinB1.data.entry.note, '');
-  assert.equal(joinB1.data.entry.text, '1. 李四 58元套餐 1份');
+  assert.equal(joinB1.data.entry.text, `1. 李四 ${PKG_58} 1份`);
   assert.equal(joinB1.data.activity.summary.totalPeople, 1);
   assert.equal(joinB1.data.activity.summary.totalQuantity, 1);
 
@@ -349,17 +425,17 @@ try {
   assert.equal(joinB2.status, 200, '重复提交更新原记录');
   assert.equal(joinB2.data.created, false);
   assert.equal(joinB2.data.entry.id, joinB1.data.entry.id, '同一活动同一员工仅一条记录');
-  assert.equal(joinB2.data.entry.optionLabel, '38元套餐');
+  assert.equal(joinB2.data.entry.optionLabel, PKG_A);
   assert.equal(joinB2.data.entry.quantity, 2);
   assert.equal(joinB2.data.entry.note, '不要辣');
-  assert.equal(joinB2.data.entry.text, '1. 李四 38元套餐 2份（不要辣）');
+  assert.equal(joinB2.data.entry.text, `1. 李四 ${PKG_A} 2份（不要辣）`);
   assert.equal(server.db.one(
     'SELECT COUNT(*) AS n FROM jielong_entries WHERE activity_id = :a AND user_id = :u',
     { a: activity1Id, u: 'mock_staff-smoke-b' },
   ).n, 1);
   assert.equal(joinB2.data.activity.entries.length, 1);
-  assert.deepEqual(joinB2.data.activity.summary.optionCounts[0], { index: 0, label: '58元套餐', people: 0, quantity: 0 });
-  assert.deepEqual(joinB2.data.activity.summary.optionCounts[1], { index: 1, label: '38元套餐', people: 1, quantity: 2 });
+  assert.deepEqual(joinB2.data.activity.summary.optionCounts[0], { index: 0, label: PKG_58, people: 0, quantity: 0 });
+  assert.deepEqual(joinB2.data.activity.summary.optionCounts[1], { index: 1, label: PKG_A, people: 1, quantity: 2 });
 
   const invalidEntries = [
     [{ name: '李四', quantity: 0 }, 'INVALID_QUANTITY'],
@@ -379,26 +455,26 @@ try {
     );
   }
   const bStill = await api(`/api/staff/jielong/activities/${activity1Id}`, { token: tokenB });
-  assert.equal(bStill.data.activity.myEntry.optionLabel, '38元套餐', '校验失败不覆盖原记录');
+  assert.equal(bStill.data.activity.myEntry.optionLabel, PKG_A, '校验失败不覆盖原记录');
   assert.equal(bStill.data.activity.myEntry.quantity, 2);
 
   const joinA = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
     method: 'POST', token: tokenA, body: { name: '张三', optionIndex: 0, quantity: 3, note: '' },
   });
   assert.equal(joinA.status, 201, JSON.stringify(joinA.data));
-  assert.equal(joinA.data.entry.text, '2. 张三 58元套餐 3份');
+  assert.equal(joinA.data.entry.text, `2. 张三 ${PKG_58} 3份`);
   assert.equal(joinA.data.activity.summary.totalPeople, 2);
   assert.equal(joinA.data.activity.summary.totalQuantity, 5);
   assert.deepEqual(joinA.data.activity.summary.optionCounts, [
-    { index: 0, label: '58元套餐', people: 1, quantity: 3 },
-    { index: 1, label: '38元套餐', people: 1, quantity: 2 },
+    { index: 0, label: PKG_58, people: 1, quantity: 3 },
+    { index: 1, label: PKG_A, people: 1, quantity: 2 },
   ]);
 
   const joinC = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
     method: 'POST', token: tokenC, body: { name: '王五', optionIndex: 0, quantity: 2, note: '加班' },
   });
   assert.equal(joinC.status, 201);
-  assert.equal(joinC.data.entry.text, '3. 王五 58元套餐 2份（加班）');
+  assert.equal(joinC.data.entry.text, `3. 王五 ${PKG_58} 2份（加班）`);
   assert.equal(joinC.data.activity.summary.totalPeople, 3);
   assert.equal(joinC.data.activity.summary.totalQuantity, 7);
   const updateC = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
@@ -422,9 +498,9 @@ try {
   const entriesForA = detailAsA.data.activity.entries;
   assert.equal(entriesForA.length, 2);
   assert.equal(entriesForA[0].mine, false);
-  assert.equal(entriesForA[0].text, '1. 李四 38元套餐 2份（不要辣）');
+  assert.equal(entriesForA[0].text, `1. 李四 ${PKG_A} 2份（不要辣）`);
   assert.equal(entriesForA[1].mine, true);
-  assert.equal(entriesForA[1].text, '2. 张三 58元套餐 3份');
+  assert.equal(entriesForA[1].text, `2. 张三 ${PKG_58} 3份`);
   assert.ok(entriesForA.every((entry) => entry.userId === undefined && entry.user_id === undefined), '名单不暴露用户 ID');
 
   const listAsB = await api('/api/staff/jielong/activities?status=active', { token: tokenB });
@@ -436,7 +512,7 @@ try {
   assert.equal(listAsB.data.counts.active, 1);
   assert.equal(listAsB.data.counts.ended, 0);
   assert.ok(listAsB.data.activities[0].myEntry);
-  assert.equal(listAsB.data.activities[0].myEntry.text, '1. 李四 38元套餐 2份（不要辣）');
+  assert.equal(listAsB.data.activities[0].myEntry.text, `1. 李四 ${PKG_A} 2份（不要辣）`);
 
   /* ---------- 6. mini-program pages: me entry / verify / list / create / detail ---------- */
   // 「我的」页仅登录用户展示员工接龙入口。
@@ -458,6 +534,14 @@ try {
   assert.equal(outsiderList.data.error, '仅员工可使用');
   assert.equal(outsiderList.data.needVerify, true);
   assert.deepEqual(outsiderList.data.activities, []);
+
+  // 非员工打开发起页：真实套餐接口 403，显示明确提示。
+  const outsiderCreate = page('staff-create');
+  await outsiderCreate.onLoad();
+  assert.equal(outsiderCreate.data.loadingPackages, false);
+  assert.equal(outsiderCreate.data.packageError, '仅员工可使用');
+  assert.equal(outsiderCreate.data.needVerify, true);
+  assert.deepEqual(outsiderCreate.data.packages, []);
 
   // 验证页：错误口令提示、正确口令登记并进入列表、再次进入无需重复口令。
   const verifyPage = page('staff-verify');
@@ -513,12 +597,20 @@ try {
   listPage.openCreate();
   assert.deepEqual(lastNav(), ['navigateTo', '/pages/staff-jielong/create/create']);
 
-  // 发起接龙页：默认第一个选项为推荐；校验；提交后跳转详情。
+  // 发起接龙页：从真实菜单读取套餐，多选 chips 默认全选，默认推荐 58元时令款。
   const createPage = page('staff-create');
-  createPage.onLoad();
-  assert.equal(createPage.data.options.length, 1);
-  assert.equal(createPage.data.recommendedIndex, 0);
-  assert.equal(createPage.data.options[0].recommended, true);
+  await createPage.onLoad();
+  assert.equal(createPage.data.loadingPackages, false);
+  assert.equal(createPage.data.packageError, '');
+  assert.deepEqual(createPage.data.packages.map((item) => item.name), PACKAGE_NAMES);
+  assert.equal(createPage.data.packages.length, 4);
+  assert.ok(createPage.data.packages.every((item) => item.selected === true), '默认全部选中');
+  assert.equal(createPage.data.selectedCount, 4);
+  assert.equal(createPage.data.recommendedIndex, 2);
+  assert.equal(createPage.data.recommendedName, PKG_58);
+  assert.equal(createPage.data.packages.filter((item) => item.recommended).length, 1);
+  assert.equal(createPage.data.packages[2].recommended, true);
+  assert.ok(createPage.data.packages.every((item) => item.name.length <= 20), '真实套餐名称均不超过 20 字');
   assert.match(createPage.data.deadlineText, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   assert.match(createPage.data.fixedFormatText, /姓名 \+ 套餐 \+ 份数 \+ 备注/);
   await createPage.submit();
@@ -526,21 +618,37 @@ try {
   assert.equal(server.db.one('SELECT COUNT(*) AS n FROM jielong_activities').n, 1, '校验失败不创建活动');
 
   createPage.onTitleInput(ev({ value: '下午茶接龙' }));
-  createPage.onOptionInput({ currentTarget: { dataset: { index: 0 } }, detail: { value: '奶茶' } });
-  createPage.addOption();
-  createPage.onOptionInput({ currentTarget: { dataset: { index: 1 } }, detail: { value: '奶茶' } });
-  await createPage.submit();
-  assert.equal(createPage.data.error, '套餐选项不能重复');
-  createPage.onOptionInput({ currentTarget: { dataset: { index: 1 } }, detail: { value: '咖啡' } });
-  createPage.pickRecommended(ev({ index: 1 }));
-  assert.equal(createPage.data.recommendedIndex, 1);
-  assert.equal(createPage.data.options[1].recommended, true);
-  assert.equal(createPage.data.options[0].recommended, false);
-  createPage.addOption();
-  createPage.onOptionInput({ currentTarget: { dataset: { index: 2 } }, detail: { value: '果汁' } });
-  createPage.removeOption(ev({ index: 2 }));
-  assert.equal(createPage.data.options.length, 2);
-  assert.equal(createPage.data.options[0].key, 1);
+  // 取消推荐套餐时自动改推荐第一个已选套餐；再次勾选后可手动设回推荐项。
+  createPage.togglePackage(ev({ index: 2 }));
+  assert.equal(createPage.data.packages[2].selected, false);
+  assert.equal(createPage.data.recommendedIndex, 0, '取消推荐项后自动推荐第一个已选套餐');
+  assert.equal(createPage.data.recommendedName, PKG_A);
+  assert.equal(createPage.data.selectedCount, 3);
+  createPage.togglePackage(ev({ index: 2 }));
+  createPage.pickRecommended(ev({ index: 2 }));
+  assert.equal(createPage.data.recommendedIndex, 2);
+  assert.equal(createPage.data.packages[2].recommended, true);
+  createPage.pickRecommended(ev({ index: 0 }));
+  assert.equal(createPage.data.recommendedIndex, 0);
+  assert.equal(createPage.data.recommendedName, PKG_A);
+  createPage.pickRecommended(ev({ index: 2 }));
+  assert.equal(createPage.data.recommendedIndex, 2);
+  assert.equal(createPage.data.recommendedName, PKG_58);
+
+  // 只保留 38元A 和 58元时令：推荐项在提交选项中的下标应自动变为 1。
+  createPage.togglePackage(ev({ index: 1 }));
+  createPage.togglePackage(ev({ index: 3 }));
+  assert.equal(createPage.data.selectedCount, 2);
+  createPage.togglePackage(ev({ index: 0 }));
+  assert.equal(createPage.data.selectedCount, 1);
+  createPage.togglePackage(ev({ index: 2 }));
+  assert.equal(createPage.data.selectedCount, 1, '至少保留 1 个套餐选项');
+  assert.equal(createPage.data.error, '请至少选择 1 个套餐选项');
+  assert.ok(toastTitles().includes('至少保留 1 个套餐选项'));
+  createPage.togglePackage(ev({ index: 0 }));
+  assert.equal(createPage.data.selectedCount, 2);
+  assert.equal(createPage.data.packages[0].selected, true);
+  assert.equal(createPage.data.packages[2].recommended, true);
   createPage.onNoticeInput(ev({ value: '3 点前完成' }));
   await createPage.submit();
   assert.equal(createPage.data.error, '');
@@ -550,11 +658,27 @@ try {
   assert.match(createdNav[1], /^\/pages\/staff-jielong\/detail\/detail\?id=jl/);
   const activity2Row = server.db.one('SELECT * FROM jielong_activities ORDER BY created_at DESC, rowid DESC LIMIT 1');
   assert.equal(activity2Row.title, '下午茶接龙');
-  assert.equal(activity2Row.recommended_index, 1, '推荐选项保存为第二个');
-  assert.deepEqual(JSON.parse(activity2Row.options_json), ['奶茶', '咖啡']);
+  assert.equal(activity2Row.recommended_index, 1, '推荐选项保存为提交选项中的下标');
+  assert.deepEqual(JSON.parse(activity2Row.options_json), [PKG_A, PKG_58]);
   assert.equal(activity2Row.notice, '3 点前完成');
   assert.equal(activity2Row.created_by, 'mock_staff-smoke-b');
   const activity2Id = activity2Row.id;
+
+  // 菜单没有任何可选套餐时：发起页提示为空，提交校验「至少选择 1 个套餐选项」。
+  resetPageSession('mock:staff-smoke-b');
+  server.db.run('UPDATE products SET available = 0');
+  const emptyMenuPage = page('staff-create');
+  await emptyMenuPage.onLoad();
+  assert.equal(emptyMenuPage.data.loadingPackages, false);
+  assert.equal(emptyMenuPage.data.packageError, '');
+  assert.equal(emptyMenuPage.data.packages.length, 0);
+  emptyMenuPage.onTitleInput(ev({ value: '无套餐接龙' }));
+  await emptyMenuPage.submit();
+  assert.equal(emptyMenuPage.data.error, '请至少选择 1 个套餐选项');
+  server.db.run('UPDATE products SET available = 1');
+  server.db.run("UPDATE products SET available = 0 WHERE id = 'c'");
+  const restoreCheck = await api('/api/staff/jielong/packages', { token: tokenA });
+  assert.deepEqual(restoreCheck.data.packages.map((item) => item.name), PACKAGE_NAMES);
 
   // 详情页：未参与员工默认带出员工姓名、默认选推荐选项、份数默认 1；参与/修改/取消。
   resetPageSession('mock:staff-smoke-c');
@@ -573,7 +697,7 @@ try {
   assert.equal(detailPage.data.canJoin, true);
   assert.equal(detailPage.data.canClose, false);
   assert.equal(detailPage.data.entries.length, 2);
-  assert.equal(detailPage.data.entries[0].text, '1. 李四 38元套餐 2份（不要辣）');
+  assert.equal(detailPage.data.entries[0].text, `1. 李四 ${PKG_A} 2份（不要辣）`);
 
   detailPage.pickOption(ev({ index: 1 }));
   assert.equal(detailPage.data.form.optionIndex, 1);
@@ -583,11 +707,11 @@ try {
   detailPage.onNoteInput(ev({ value: '加急' }));
   await detailPage.submitEntry();
   assert.equal(detailPage.data.hasEntry, true);
-  assert.equal(detailPage.data.myEntry.optionLabel, '38元套餐');
+  assert.equal(detailPage.data.myEntry.optionLabel, PKG_A);
   assert.equal(detailPage.data.myEntry.quantity, 2);
   assert.equal(detailPage.data.myEntry.note, '加急');
   assert.equal(detailPage.data.entries.length, 3);
-  assert.equal(detailPage.data.entries[2].text, '3. 王五 38元套餐 2份（加急）');
+  assert.equal(detailPage.data.entries[2].text, `3. 王五 ${PKG_A} 2份（加急）`);
   assert.equal(detailPage.data.summary.totalPeople, 3);
   assert.equal(detailPage.data.summary.totalQuantity, 7);
   assert.equal(detailPage.data.form.name, '王五');
@@ -602,7 +726,7 @@ try {
   detailPage.onNoteInput(ev({ value: '' }));
   await detailPage.submitEntry();
   assert.equal(detailPage.data.hasEntry, true);
-  assert.equal(detailPage.data.myEntry.optionLabel, '58元套餐');
+  assert.equal(detailPage.data.myEntry.optionLabel, PKG_58);
   assert.equal(detailPage.data.myEntry.quantity, 5);
   assert.equal(detailPage.data.myEntry.note, '');
   assert.equal(detailPage.data.entries.length, 3, '修改后仍只有一条记录');
@@ -687,7 +811,7 @@ try {
   });
   assert.equal(joinBOnActivity2.status, 201, JSON.stringify(joinBOnActivity2.data));
   assert.equal(joinBOnActivity2.data.entry.optionIndex, 1, '默认选中推荐选项（第二个）');
-  assert.equal(joinBOnActivity2.data.entry.optionLabel, '咖啡');
+  assert.equal(joinBOnActivity2.data.entry.optionLabel, PKG_58);
   const pastDeadline = new Date(Date.now() - 60 * 1000).toISOString();
   server.db.run('UPDATE jielong_activities SET deadline = :deadline WHERE id = :id', { deadline: pastDeadline, id: activity2Id });
 
@@ -734,6 +858,7 @@ try {
   assert.equal(meDisabled.data.staff, null);
   const disabledError = expectError(await api('/api/staff/jielong/activities', { token: tokenD }), 403, 'STAFF_DISABLED');
   assert.equal(disabledError.message, '员工账号已停用，请联系管理员');
+  expectError(await api('/api/staff/jielong/packages', { token: tokenD }), 403, 'STAFF_DISABLED');
   expectError(
     await api('/api/staff/verify', { method: 'POST', token: tokenD, body: { code: DEFAULT_STAFF_ACCESS_CODE } }),
     403, 'STAFF_DISABLED',
@@ -756,6 +881,7 @@ try {
   assert.equal(nonStaffDetailPage.data.activity, null);
   const freshList = expectError(await api('/api/staff/jielong/activities?status=all', { token: freshUser }), 403, 'STAFF_ONLY');
   assert.equal(freshList.message, '仅员工可使用');
+  expectError(await api('/api/staff/jielong/packages', { token: freshUser }), 403, 'STAFF_ONLY');
 
   console.log('Staff jielong smoke test passed');
 } finally {

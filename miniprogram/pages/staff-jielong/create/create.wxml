@@ -23,22 +23,37 @@
       <view class="label">截止后员工将无法新增、修改或取消接龙；当前截止：{{deadlineText}}</view>
     </view>
     <view class="field">
-      <text class="field-label">套餐选项 <text class="red">*</text>（至少 1 项，默认第一个为推荐）</text>
-      <view wx:for="{{options}}" wx:key="key" class="option-row">
-        <input
-          class="input option-input"
-          placeholder="如：58元套餐"
-          value="{{item.label}}"
-          maxlength="20"
-          data-index="{{index}}"
-          bindinput="onOptionInput"
-        />
-        <view class="rec-btn {{item.recommended ? 'on' : ''}}" data-index="{{index}}" bindtap="pickRecommended">
-          {{item.recommended ? '推荐' : '设为推荐'}}
-        </view>
-        <view class="remove-btn" data-index="{{index}}" bindtap="removeOption">删除</view>
+      <text class="field-label">套餐选项 <text class="red">*</text>（从真实菜单读取，多选，至少选 1 项，最多 10 项）</text>
+      <view wx:if="{{loadingPackages}}" class="package-state label">正在读取菜单套餐…</view>
+      <view wx:elif="{{packageError}}" class="package-state error-box">
+        {{packageError}}
+        <view wx:if="{{needVerify}}" class="error-action" bindtap="goVerify">去验证员工口令 ›</view>
+        <view wx:elif="{{needLogin}}" class="error-action" bindtap="goAuth">去登录 ›</view>
+        <view wx:else class="error-action" bindtap="retryPackages">点击重试 ›</view>
       </view>
-      <button class="btn-ghost mini add-btn" bindtap="addOption">+ 添加选项</button>
+      <view wx:elif="{{!packages.length}}" class="package-state label">
+        暂无可选套餐，请管理员先在后台菜单中上架真实套餐
+        <view class="error-action" bindtap="retryPackages">点击刷新 ›</view>
+      </view>
+      <block wx:else>
+        <view class="package-tip label">已选 {{selectedCount}} 项 · 推荐项：{{recommendedName || '未选择'}}（默认推荐 58元·如一科会餐（时令款），没有则第一个）</view>
+        <view class="package-list">
+          <view
+            wx:for="{{packages}}"
+            wx:key="id"
+            class="package-chip {{item.selected ? 'selected' : ''}}"
+            data-index="{{index}}"
+            bindtap="togglePackage"
+          >
+            <text class="chip-check {{item.selected ? 'on' : ''}}">{{item.selected ? '✓' : '○'}}</text>
+            <text class="chip-name">{{item.name}}</text>
+            <text class="chip-rec {{item.recommended ? 'on' : ''}}" data-index="{{index}}" catchtap="pickRecommended">
+              {{item.recommended ? '推荐' : '设为推荐'}}
+            </text>
+          </view>
+        </view>
+        <view class="label">仅可选择当前在售的真实套餐，不支持自由输入套餐名称。</view>
+      </block>
     </view>
     <view class="field">
       <text class="field-label">补充说明（选填）</text>

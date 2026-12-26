@@ -5,9 +5,10 @@
 ## 1. 功能概览
 
 - **员工身份准入**：微信登录后输入员工口令，验证通过后登记到 `staff_members` 表（按 `user_id` 唯一，记录姓名、手机号、入职日期、是否启用、创建/更新时间）。同一微信用户再次进入自动识别为员工，无需重复输入口令。
-- **创建接龙**：员工可创建接龙活动，填写标题（如「今日员工餐」）、截止时间、套餐选项（至少 1 项，可手动录入多个，默认第一个为推荐，也可手动切换推荐项）、补充说明（选填）。固定格式说明固定为「姓名 + 套餐 + 份数 + 备注（备注选填）」。创建者可关闭/结束接龙。
+- **创建接龙**：员工可创建接龙活动，填写标题（如「今日员工餐」）、截止时间、套餐选项（从真实菜单在售套餐读取，多选勾选 chips，至少选 1 项、最多 10 项，默认全部选中；默认推荐「58元·如一科会餐（时令款）」，没有该套餐时推荐第一个，也可手动切换推荐项；不再允许自由输入套餐名称）、补充说明（选填）。固定格式说明固定为「姓名 + 套餐 + 份数 + 备注（备注选填）」。创建者可关闭/结束接龙。
+- **真实套餐来源与过滤**：创建页通过员工专用接口 `GET /api/staff/jielong/packages` 读取当前菜单（`services.listProducts()` 在售商品 + 分类），自动排除不可售/下架商品（`available=0`）、例汤类目/商品（`soup` 分类或名称含「例汤」）、定制餐示例（名称/分类含「定制餐」「定制」「示例」）等非套餐项，只保留名称形如「…套餐」或「38元·…」的真实在售套餐（如 `38元·A招牌套餐`、`38元·B时令套餐`、`58元·如一科会餐（时令款）`、`98元·如一科会餐（轻奢款）`，均 ≤20 字）；不硬编码演示套餐数据，管理员在后台菜单上架/下架会实时反映到接龙选项。
 - **参与接龙**：员工填写姓名（默认带出员工姓名/昵称，可修改）、选择套餐（默认选中推荐选项）、份数（1–99，默认 1）、备注（选填，≤60 字）。每位员工在同一活动里只有一条记录；截止前可修改或取消自己的记录，重复提交即更新原记录。
-- **接龙名单与汇总**：按微信群接龙样式展示固定格式，如 `1. 张三 58元套餐 1份（备注）`；同时汇总「共 X 人 · 共 Y 份」以及每个选项各多少份。所有已验证员工可查看完整名单。
+- **接龙名单与汇总**：按微信群接龙样式展示固定格式，如 `1. 张三 58元·如一科会餐（时令款） 1份（备注）`；同时汇总「共 X 人 · 共 Y 份」以及每个选项各多少份。所有已验证员工可查看完整名单。
 - **截止/关闭锁定**：截止时间已过或活动已关闭后，服务端拒绝新增、修改、取消，返回 `409`；前端同时禁用表单并提示。
 - **入口位置**：「我的」页 →「员工接龙」（只对已登录用户展示）。非员工点击后先进入员工口令验证页，验证成功后进入接龙列表；员工再次进入直接进入列表。
 
@@ -33,8 +34,9 @@
 | --- | --- | --- | --- |
 | GET | `/api/staff/me` | 返回 `{ isStaff, staff }`；已是员工返回员工信息 `{ id, name, phone, joinedAt, enabled, createdAt, updatedAt }` | 已登录 |
 | POST | `/api/staff/verify` | 校验 `code`（员工口令）并登记/更新员工资料；可带 `name`、`phone`、`joinedAt`（`YYYY-MM-DD`）；口令为空 `400 CODE_REQUIRED`，口令错误 `403 INVALID_STAFF_CODE`，账号停用 `403 STAFF_DISABLED` | 已登录 |
+| GET | `/api/staff/jielong/packages` | 返回当前在售真实套餐 `{ packages: [{ id, name, categoryId, categoryLabel, price, listPrice, recommended }], recommendedIndex, recommendedId, total }`；已过滤例汤/定制餐示例/下架不可售商品 | 员工 |
 | GET | `/api/staff/jielong/activities?status=active\|ended\|all` | 活动列表（进行中/已结束/全部），含每项统计、我的记录与 `counts` | 员工 |
-| POST | `/api/staff/jielong/activities` | 创建活动：`{ title, deadline, options, recommendedIndex?, notice? }`，成功返回 `201` | 员工 |
+| POST | `/api/staff/jielong/activities` | 创建活动：`{ title, deadline, options, recommendedIndex?, notice? }`，成功返回 `201`（接口保持兼容；`options` 由前端从真实套餐接口结果中勾选后提交） | 员工 |
 | GET | `/api/staff/jielong/activities/:id` | 活动详情 + 完整名单 + 汇总 + `myEntry` + 权限标记（`canJoin`、`canClose`、`isCreator`）；返回 `staffName` 供默认姓名使用 | 员工 |
 | POST | `/api/staff/jielong/activities/:id/entries` | 参与/修改自己的记录（同一活动同一员工 upsert）：`{ name, optionIndex?, quantity?, note? }`；新建 `201`、更新 `200` | 员工 |
 | DELETE | `/api/staff/jielong/activities/:id/entries/mine` | 取消自己的记录 | 员工 |
@@ -45,7 +47,7 @@
 ### 输入校验与错误码
 
 - 标题：必填，1–40 字，不能换行（`TITLE_REQUIRED` / `INVALID_TITLE`）
-- 选项：1–10 个，每个 1–20 字，不能换行、不能重复（`INVALID_OPTIONS` / `DUPLICATE_OPTION`）；`recommendedIndex` 默认 `0`（`INVALID_RECOMMENDED`）
+- 选项：1–10 个，每个 1–20 字，不能换行、不能重复（`INVALID_OPTIONS` / `DUPLICATE_OPTION`）；`recommendedIndex` 默认 `0`（`INVALID_RECOMMENDED`）。真实套餐名称均 ≤20 字；前端只提交 `GET /api/staff/jielong/packages` 返回的真实套餐名称，且至少选择 1 项，不满足时前端会拦截并提示「请至少选择 1 个套餐选项」
 - 截止时间：`YYYY-MM-DD HH:mm` 或 ISO 时间，创建时必须晚于当前时间（`INVALID_DEADLINE` / `DEADLINE_PASSED`）；存储为 UTC ISO 字符串
 - 补充说明：选填，≤100 字（`INVALID_NOTICE`）
 - 姓名：必填，1–20 字（`INVALID_NAME`）
@@ -73,7 +75,7 @@
 
 - `pages/staff-jielong/verify/verify`：员工口令验证。进入先查 `/api/staff/me`，已是员工直接跳转列表；否则展示口令输入（可填姓名/入职日期），错误展示「员工口令不正确」等明确提示。
 - `pages/staff-jielong/list/list`：接龙列表（进行中/已结束），显示「共 X 人 · 共 Y 份」、各选项份数、我的记录；可发起接龙、进入详情；非员工/停用/未登录均有明确提示与操作按钮，不白屏。
-- `pages/staff-jielong/create/create`：发起接龙。标题、截止日期+时间、动态套餐选项（默认第一个为推荐，可「设为推荐」、添加/删除选项）、补充说明、固定格式说明。
+- `pages/staff-jielong/create/create`：发起接龙。进入时从 `GET /api/staff/jielong/packages` 读取真实在售套餐（加载中/无套餐/403 等均有明确提示与重试入口）；套餐选项为多选勾选 chips（默认全部选中，至少保留 1 项，最多 10 项），每项可点「设为推荐/推荐」，默认推荐 58元·如一科会餐（时令款），没有则推荐第一个；取消勾选推荐项时会自动改推荐第一个已选套餐；已移除自由输入套餐名称的输入框与逻辑，仅勾选真实套餐。另有标题、截止日期+时间、补充说明、固定格式说明。
 - `pages/staff-jielong/detail/detail`：活动详情 + 参与/修改/取消 + 关闭（仅创建者可见）。按固定字段填写：姓名、套餐（默认选推荐）、份数（1–99，默认 1）、备注（选填）；展示固定格式名单与汇总统计；截止/关闭后禁用表单并提示。
 - 「我的」页 `miniprogram/pages/me/me.js` 的 `present()` 中新增「员工接龙」行，仅在已登录时随 `rows` 展示。
 
@@ -92,4 +94,4 @@
 ## 7. 测试
 
 - 新增 `scripts/smoke-staff-jielong.mjs`，并已加入 `package.json` 的 `test` 脚本与独立脚本 `npm run test:staff-jielong`。
-- 覆盖：配置读取/默认口令回退、未登录 401、非员工 403 且不泄露数据、口令错误/正确、员工登记持久化与免重复口令、创建活动各项校验、参与默认值（推荐选项/份数 1）、重复提交更新、取消、汇总统计、关闭（仅创建者）与截止后拒绝、停用员工拒绝，以及小程序验证/列表/创建/详情页面关键逻辑。
+- 覆盖：配置读取/默认口令回退、未登录 401、非员工 403 且不泄露数据、口令错误/正确、员工登记持久化与免重复口令、真实套餐接口（员工权限校验、过滤例汤/定制餐示例/下架旧套餐、默认推荐 58元时令款、缺失时回退第一个、无套餐空列表、名称 ≤20 字）、创建活动各项校验、发起页真实套餐加载/默认全选/推荐切换/至少一项校验、参与默认值（推荐选项/份数 1）、重复提交更新、取消、汇总统计、关闭（仅创建者）与截止后拒绝、停用员工拒绝，以及小程序验证/列表/创建/详情页面关键逻辑。

@@ -34,6 +34,9 @@ const parseJson = (value, fallback) => {
 };
 const DEADLINE_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})?$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// Menu products that are never meal-set choices for staff jielong.
+const PACKAGE_EXCLUDED_CATEGORY_IDS = new Set(['soup']);
+const PACKAGE_EXCLUDED_KEYWORDS = ['例汤', '定制餐', '定制', '示例'];
 
 function safeEqual(a, b) {
   const left = createHash('sha256').update(String(a)).digest();
@@ -78,6 +81,30 @@ function parseOptionsInput(input) {
     seen.add(key);
   }
   return options;
+}
+
+/** Real, on-sale meal packages from the live menu (no hardcoded demo options). */
+function isRealMenuPackage(product, categoryMap) {
+  if (!product || product.available === false) return false;
+  const name = text(product.name);
+  if (!name) return false;
+  const categoryId = text(product.categoryId);
+  if (PACKAGE_EXCLUDED_CATEGORY_IDS.has(categoryId)) return false;
+  const category = categoryMap.get(categoryId);
+  const categoryLabel = text(category?.label);
+  const haystack = `${name} ${categoryLabel}`;
+  if (PACKAGE_EXCLUDED_KEYWORDS.some((keyword) => haystack.includes(keyword))) return false;
+  // Meal sets read either as "…套餐" or as a price-tier item such as "38元·A招牌套餐".
+  return name.includes('套餐')
+    || /^\d+(?:\.\d+)?元/.test(name)
+    || /^\d+(?:\.\d+)?元/.test(categoryLabel);
+}
+
+/** Default recommended package: 58元·如一科会餐（时令款） if present, else the first one. */
+function defaultPackageRecommendedIndex(packages) {
+  if (!packages.length) return 0;
+  const index = packages.findIndex((item) => item.name.includes('58元') && item.name.includes('时令'));
+  return index >= 0 ? index : 0;
 }
 
 function parseDeadlineInput(value) {
@@ -475,10 +502,39 @@ export function createStaffService({ db, config, services }) {
     return { activity: presentActivity(getActivityRow(activityId), listEntries(activityId), user, { withEntries: true }) };
   }
 
+  function listPackages() {
+    const categories = services.listCategories();
+    const categoryMap = new Map(categories.map((category) => [category.id, category]));
+    const seenNames = new Set();
+    const packages = [];
+    for (const product of services.listProducts()) {
+      if (!isRealMenuPackage(product, categoryMap)) continue;
+      const name = text(product.name);
+      if (seenNames.has(name)) continue;
+      seenNames.add(name);
+      packages.push({
+        id: product.id,
+        name,
+        categoryId: product.categoryId || '',
+        categoryLabel: text(categoryMap.get(product.categoryId)?.label),
+        price: product.price,
+        listPrice: product.oldPrice,
+      });
+    }
+    const recommendedIndex = defaultPackageRecommendedIndex(packages);
+    return {
+      packages: packages.map((item, index) => ({ ...item, recommended: index === recommendedIndex })),
+      recommendedIndex,
+      recommendedId: packages[recommendedIndex]?.id || '',
+      total: packages.length,
+    };
+  }
+
   return {
     getMe,
     requireStaff,
     verify,
+    listPackages,
     listActivities,
     createActivity,
     getActivity,
@@ -509,6 +565,12 @@ export function registerStaffJielongRoutes(router, { db, config, services, auth,
     const user = requireUser(req);
     limiter.check(`staff-verify:${user.id}`);
     return staffService.verify(user, await readJson(req));
+  });
+
+  // Real menu meal packages for the create-jielong picker (staff only).
+  router.get('/api/staff/jielong/packages', ({ req }) => {
+    requireStaff(req);
+    return staffService.listPackages();
   });
 
   router.get('/api/staff/jielong/activities', ({ req, query }) => {
