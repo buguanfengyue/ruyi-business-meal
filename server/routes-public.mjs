@@ -2,6 +2,31 @@ import { httpError, readBody, readJson, str } from './http.mjs';
 import { refundIfNeeded } from './admin.mjs';
 import { yuan } from './services.mjs';
 
+const RIDER_LOCATION_STATUSES = new Set(['paid', 'preparing']);
+
+/**
+ * Rider info for the customer's own order detail. The rider's live location is
+ * only exposed while a rider has accepted the delivery and the order is still
+ * active (not delivered/cancelled); otherwise both fields are null. The rider's
+ * phone number is intentionally omitted to avoid exposing extra personal data.
+ */
+function customerRiderInfo(row) {
+  if (!row || row.fulfillment !== 'delivery') return null;
+  if (!row.rider_id || row.delivered_at || !RIDER_LOCATION_STATUSES.has(row.status)) return null;
+  return {
+    rider: {
+      name: row.rider_name || '',
+      status: row.picked_up_at ? 'delivering' : 'assigned',
+    },
+    riderLocation: row.rider_lat != null && row.rider_lng != null ? {
+      latitude: row.rider_lat,
+      longitude: row.rider_lng,
+      accuracy: row.rider_accuracy == null ? null : row.rider_accuracy,
+      updatedAt: row.rider_location_at || null,
+    } : null,
+  };
+}
+
 /** Customer-facing API used by the mini-program and the web replica. */
 export function registerPublicRoutes(router, { db, config, services, auth, payments, limiter, ip }) {
   /**
@@ -172,7 +197,13 @@ export function registerPublicRoutes(router, { db, config, services, auth, payme
     // After wx.requestPayment succeeds the client polls with ?sync=1 in case
     // the WeChat Pay notification has not arrived yet.
     if (query.get('sync') === '1') row = await payments.syncOrder(row);
-    return { order: services.presentOrder(row) };
+    const riderInfo = customerRiderInfo(row);
+    return {
+      order: Object.assign(services.presentOrder(row), {
+        rider: riderInfo ? riderInfo.rider : null,
+        riderLocation: riderInfo ? riderInfo.riderLocation : null,
+      }),
+    };
   });
 
   router.post('/api/orders/:id/pay', async ({ req, params }) => {

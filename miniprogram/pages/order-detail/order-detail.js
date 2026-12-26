@@ -9,18 +9,47 @@ const HINTS = {
   cancelled: '订单已取消，优惠券已退回',
 };
 
+// Poll the lightweight order detail endpoint while the rider is on the way.
+const RIDER_POLL_MS = 12000;
+
 Page({
-  data: { order: null, error: '', busy: false, paying: false },
+  data: {
+    order: null,
+    error: '',
+    busy: false,
+    paying: false,
+    riderLocation: null,
+    riderStatusText: '',
+    riderUpdatedText: '',
+    riderAccuracyText: '',
+    riderError: '',
+    riderPolling: false,
+  },
 
   onLoad(query) {
     this.id = query.id;
     this.loaded = false;
+    this._visible = true;
+    this._destroyed = false;
     this.load();
   },
 
   onShow() {
+    this._visible = true;
     // Skip the first onShow (paired with onLoad); refresh when returning to the page.
     if (this.id && this.loaded) this.load();
+    else this.syncRiderPolling();
+  },
+
+  onHide() {
+    this._visible = false;
+    this.stopRiderPolling();
+  },
+
+  onUnload() {
+    this._visible = false;
+    this._destroyed = true;
+    this.stopRiderPolling();
   },
 
   onPullDownRefresh() {
@@ -41,6 +70,8 @@ Page({
 
   present(order) {
     const total = Number(order.totals.total) || 0;
+    const rider = order.rider || null;
+    const riderLocation = rider ? this.normalizeRiderLocation(order.riderLocation) : null;
     this.setData({
       order: Object.assign({}, order, {
         hint: HINTS[order.status] || '',
@@ -57,6 +88,100 @@ Page({
         payLabel: total === 0 ? '提交订单' : `去支付 ¥${money(total)}`,
         zeroPay: total === 0,
       }),
+      riderLocation,
+      riderStatusText: rider ? (rider.status === 'delivering' ? '骑手配送中' : '骑手已接单') : '',
+      riderUpdatedText: riderLocation && riderLocation.updatedAt ? formatTime(riderLocation.updatedAt) : '',
+      riderAccuracyText: riderLocation && riderLocation.accuracy != null && riderLocation.accuracy > 0
+        ? `定位精度约 ${Math.round(riderLocation.accuracy)} 米`
+        : '',
+      riderError: '',
+    });
+    this.syncRiderPolling();
+  },
+
+  normalizeRiderLocation(loc) {
+    if (!loc || loc.latitude === undefined || loc.latitude === null || loc.longitude === undefined || loc.longitude === null) return null;
+    const latitude = Number(loc.latitude);
+    const longitude = Number(loc.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+    const accuracy = Number(loc.accuracy);
+    return {
+      latitude,
+      longitude,
+      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
+      updatedAt: loc.updatedAt || '',
+    };
+  },
+
+  syncRiderPolling() {
+    const active = Boolean(this._visible && !this._destroyed && this.data.order && this.data.order.rider);
+    if (!active) {
+      this.stopRiderPolling();
+      return;
+    }
+    if (!this._pollTimer) {
+      this._pollTimer = setInterval(() => { this.pollRiderLocation(); }, RIDER_POLL_MS);
+      if (!this.data.riderPolling) this.setData({ riderPolling: true });
+    }
+  },
+
+  stopRiderPolling() {
+    if (this._pollTimer) clearInterval(this._pollTimer);
+    this._pollTimer = null;
+    if (this.data.riderPolling) this.setData({ riderPolling: false });
+  },
+
+  async pollRiderLocation() {
+    if (this._polling || this._destroyed || this._visible === false || !this.id) return null;
+    if (!this.data.order || !this.data.order.rider) {
+      this.stopRiderPolling();
+      return null;
+    }
+    this._polling = true;
+    try {
+      const data = await request(`/api/orders/${encodeURIComponent(this.id)}`);
+      if (this._destroyed) return null;
+      if (data && data.order) {
+        this.present(data.order);
+        return this.data.riderLocation;
+      }
+      return null;
+    } catch (error) {
+      if (!this._destroyed) {
+        // Keep the existing order detail visible; only flag the rider location as stale.
+        this.setData({ riderError: '骑手位置更新失败，请稍后下拉刷新重试' });
+      }
+      return null;
+    } finally {
+      this._polling = false;
+    }
+  },
+
+  async openRiderLocation() {
+    let loc = this.data.riderLocation;
+    if (!loc) {
+      loc = await this.pollRiderLocation();
+      if (!loc) {
+        toast(this.data.riderError || '骑手位置暂未上报，请稍后重试');
+        return;
+      }
+    }
+    if (typeof wx.openLocation !== 'function') {
+      toast('当前微信版本不支持打开地图');
+      return;
+    }
+    const rider = (this.data.order && this.data.order.rider) || {};
+    wx.openLocation({
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      scale: 16,
+      name: rider.name ? `${rider.name}的位置` : '骑手当前位置',
+      address: '骑手实时位置，可使用右下角导航前往',
+      fail: (error) => {
+        if (error && /cancel/i.test(error.errMsg || '')) return;
+        toast('地图打开失败，请稍后重试');
+      },
     });
   },
 

@@ -45,6 +45,8 @@ let currentLocation = {
 const getLocationCalls = [];
 const startLocationCalls = [];
 const stopLocationCalls = [];
+const openLocationCalls = [];
+let openLocationMode = 'ok';
 let locationListeners = [];
 
 function failLocation() {
@@ -103,6 +105,20 @@ globalThis.wx = {
     stopLocationCalls.push(Date.now());
     if (options && options.success) options.success({});
   },
+  openLocation: (options) => {
+    openLocationCalls.push({
+      latitude: options.latitude,
+      longitude: options.longitude,
+      scale: options.scale,
+      name: options.name,
+      address: options.address,
+    });
+    if (openLocationMode === 'fail') {
+      if (options.fail) options.fail({ errMsg: 'openLocation:fail system error' });
+      return;
+    }
+    if (options.success) options.success({});
+  },
 };
 
 globalThis.getCurrentPages = () => [];
@@ -129,7 +145,7 @@ function page(name) {
 loadCjs(path.join(mpRoot, 'app.js'));
 app.onLaunch({ query: {} });
 app.globalData.apiBase = apiBase;
-for (const name of ['rider', 'me']) {
+for (const name of ['rider', 'me', 'order-detail']) {
   current = name;
   loadCjs(path.join(mpRoot, 'pages', name, `${name}.js`));
 }
@@ -437,6 +453,224 @@ try {
   assert.equal(profile.status, 200);
   assert.ok(profile.data.rider.id);
   assert.equal(profile.data.rider.location.latitude, 36.06);
+
+  /* ---------- 12. customer order detail: rider location + map + polling ---------- */
+  const orderDetailJs = fs.readFileSync(path.join(mpRoot, 'pages/order-detail/order-detail.js'), 'utf8');
+  const orderDetailWxml = fs.readFileSync(path.join(mpRoot, 'pages/order-detail/order-detail.wxml'), 'utf8');
+  const orderDetailWxss = fs.readFileSync(path.join(mpRoot, 'pages/order-detail/order-detail.wxss'), 'utf8');
+  assert.match(orderDetailWxml, /order\.rider/);
+  assert.match(orderDetailWxml, /查看骑手位置/);
+  assert.match(orderDetailWxml, /bindtap="openRiderLocation"/);
+  assert.ok(orderDetailWxss.includes('.rider-card'));
+  assert.match(orderDetailJs, /wx\.openLocation/);
+  assert.match(orderDetailJs, /setInterval/);
+  assert.match(orderDetailJs, /clearInterval/);
+  const pollMatch = orderDetailJs.match(/const RIDER_POLL_MS = (\d+);/);
+  assert.ok(pollMatch && Number(pollMatch[1]) >= 10000 && Number(pollMatch[1]) <= 15000, '配送中轮询间隔应在 10-15 秒');
+
+  // Unaccepted / preparing-without-rider / completed / cancelled orders never expose a rider location.
+  const unacceptedOrder = await createPaidOrder(Object.assign({}, deliveryBody, { note: '未接单' }));
+  const unacceptedDetail = await api(`/api/orders/${unacceptedOrder}`, { token: customerToken });
+  assert.equal(unacceptedDetail.status, 200);
+  assert.equal(unacceptedDetail.data.order.rider, null);
+  assert.equal(unacceptedDetail.data.order.riderLocation, null);
+  server.db.run("UPDATE orders SET status = 'preparing' WHERE id = :id", { id: unacceptedOrder });
+  const preparingNoRider = await api(`/api/orders/${unacceptedOrder}`, { token: customerToken });
+  assert.equal(preparingNoRider.data.order.rider, null);
+  assert.equal(preparingNoRider.data.order.riderLocation, null);
+  server.db.run("UPDATE orders SET status = 'paid' WHERE id = :id", { id: unacceptedOrder });
+
+  const completedDetail = await api(`/api/orders/${orderA}`, { token: customerToken });
+  assert.equal(completedDetail.data.order.status, 'completed');
+  assert.equal(completedDetail.data.order.rider, null);
+  assert.equal(completedDetail.data.order.riderLocation, null);
+  const cancelledDetail = await api(`/api/orders/${orderC}`, { token: customerToken });
+  assert.equal(cancelledDetail.data.order.status, 'cancelled');
+  assert.equal(cancelledDetail.data.order.rider, null);
+  assert.equal(cancelledDetail.data.order.riderLocation, null);
+
+  // Accepted rider: own detail returns rider name/status + location (no phone).
+  const orderBRow = server.db.one('SELECT * FROM orders WHERE id = :id', { id: orderB });
+  assert.equal(orderBRow.rider_id, riderId);
+  const activeDetail = await api(`/api/orders/${orderB}`, { token: customerToken });
+  assert.equal(activeDetail.status, 200);
+  const activeOrder = activeDetail.data.order;
+  assert.ok(activeOrder.rider, '骑手接单后订单详情返回骑手信息');
+  assert.equal(activeOrder.rider.status, 'assigned');
+  assert.equal(activeOrder.rider.name, orderBRow.rider_name);
+  assert.equal(activeOrder.rider.phone, undefined, '不暴露骑手手机号');
+  assert.ok(activeOrder.riderLocation, '骑手接单后订单详情返回骑手位置');
+  assert.ok(Math.abs(activeOrder.riderLocation.latitude - orderBRow.rider_lat) < 1e-9);
+  assert.ok(Math.abs(activeOrder.riderLocation.longitude - orderBRow.rider_lng) < 1e-9);
+  assert.equal(activeOrder.riderLocation.accuracy, orderBRow.rider_accuracy);
+  assert.equal(activeOrder.riderLocation.updatedAt, orderBRow.rider_location_at);
+  assert.ok(!Number.isNaN(Date.parse(activeOrder.riderLocation.updatedAt)));
+  assert.equal(activeOrder.riderLocation.phone, undefined);
+
+  // Other users cannot read this order or its rider location; own list stays lightweight.
+  const otherDetail = await api(`/api/orders/${orderB}`, { token: otherToken });
+  assert.equal(otherDetail.status, 404);
+  assert.ok(!JSON.stringify(otherDetail.data).includes('riderLocation'));
+  const otherList = await api('/api/orders', { token: otherToken });
+  assert.equal(otherList.status, 200);
+  assert.equal(otherList.data.orders.length, 0);
+  const ownList = await api('/api/orders', { token: customerToken });
+  assert.equal(ownList.status, 200);
+  const listedB = ownList.data.orders.find((item) => item.id === orderB);
+  assert.ok(listedB);
+  assert.equal(listedB.riderLocation, undefined, '列表接口不返回骑手位置');
+  assert.equal(listedB.rider, undefined);
+
+  // Picked up -> delivering; location also present while status is preparing.
+  const pickedB = await api(`/api/rider/orders/${orderB}/pickup`, {
+    method: 'POST',
+    token: riderToken,
+    body: { latitude: 36.071, longitude: 120.389, accuracy: 7 },
+  });
+  assert.equal(pickedB.status, 200, JSON.stringify(pickedB.data));
+  const deliveringDetail = await api(`/api/orders/${orderB}`, { token: customerToken });
+  assert.equal(deliveringDetail.data.order.rider.status, 'delivering');
+  assert.ok(Math.abs(deliveringDetail.data.order.riderLocation.latitude - 36.071) < 1e-9);
+  server.db.run("UPDATE orders SET status = 'preparing' WHERE id = :id", { id: orderB });
+  const preparingWithRider = await api(`/api/orders/${orderB}`, { token: customerToken });
+  assert.equal(preparingWithRider.data.order.rider.status, 'delivering');
+  assert.ok(preparingWithRider.data.order.riderLocation, '备餐中但骑手已接单时也返回骑手位置');
+  server.db.run("UPDATE orders SET status = 'paid' WHERE id = :id", { id: orderB });
+
+  const reported = await api('/api/rider/location', {
+    method: 'POST',
+    token: riderToken,
+    body: { orderId: orderB, latitude: 36.075, longitude: 120.392, accuracy: 6 },
+  });
+  assert.equal(reported.status, 200);
+
+  const riderUser = app.globalData.user;
+  app.setSession(customerToken, customerLogin.data.user);
+  let detail;
+  let detail2;
+  try {
+    detail = page('order-detail');
+    detail.onLoad({ id: orderB });
+    await wait(250);
+    assert.equal(detail.data.error, '', detail.data.error);
+    assert.equal(detail.data.order.id, orderB);
+    assert.equal(detail.data.order.rider.status, 'delivering');
+    assert.ok(detail.data.riderLocation);
+    assert.ok(Math.abs(detail.data.riderLocation.latitude - 36.075) < 1e-9);
+    assert.ok(Math.abs(detail.data.riderLocation.longitude - 120.392) < 1e-9);
+    assert.equal(detail.data.riderLocation.accuracy, 6);
+    assert.equal(detail.data.riderStatusText, '骑手配送中');
+    assert.match(detail.data.riderUpdatedText, /\d{2}-\d{2} \d{2}:\d{2}/);
+    assert.match(detail.data.riderAccuracyText, /6 米/);
+    assert.equal(detail.data.riderPolling, true);
+    assert.ok(detail._pollTimer, '配送中开启自动刷新定时器');
+    assert.equal(detail.data.riderError, '');
+
+    await detail.openRiderLocation();
+    const opened = openLocationCalls.at(-1);
+    assert.ok(opened, '点击查看骑手位置调用 wx.openLocation');
+    assert.ok(Math.abs(opened.latitude - 36.075) < 1e-9);
+    assert.ok(Math.abs(opened.longitude - 120.392) < 1e-9);
+    assert.equal(opened.scale, 16);
+    assert.match(opened.name, /的位置$/);
+    assert.ok(opened.address.includes('骑手'));
+
+    // Polling picks up the rider's newer reported position.
+    const moved = await api('/api/rider/location', {
+      method: 'POST',
+      token: riderToken,
+      body: { orderId: orderB, latitude: 36.079, longitude: 120.396, accuracy: 5 },
+    });
+    assert.equal(moved.status, 200);
+    await detail.pollRiderLocation();
+    assert.ok(Math.abs(detail.data.riderLocation.latitude - 36.079) < 1e-9);
+    assert.ok(Math.abs(detail.data.riderLocation.longitude - 120.396) < 1e-9);
+    assert.match(detail.data.riderAccuracyText, /5 米/);
+
+    // Poll failures keep the order detail intact and only flag the rider location.
+    const savedId = detail.id;
+    detail.id = 'RY_MISSING_ORDER';
+    await detail.pollRiderLocation();
+    assert.match(detail.data.riderError, /更新失败/);
+    assert.equal(detail.data.error, '');
+    assert.equal(detail.data.order.id, orderB);
+    assert.ok(Math.abs(detail.data.riderLocation.latitude - 36.079) < 1e-9, '失败时保留上次位置');
+    detail.id = savedId;
+    await detail.pollRiderLocation();
+    assert.equal(detail.data.riderError, '');
+    assert.ok(Math.abs(detail.data.riderLocation.latitude - 36.079) < 1e-9);
+
+    // Map open failure shows a friendly toast without breaking the page.
+    openLocationMode = 'fail';
+    const callsBeforeFail = openLocationCalls.length;
+    await detail.openRiderLocation();
+    assert.equal(openLocationCalls.length, callsBeforeFail + 1);
+    assert.ok(log.some((entry) => entry[0] === 'toast' && /地图打开失败/.test(entry[1])));
+    openLocationMode = 'ok';
+
+    // Hiding the page stops the timer; coming back restarts it.
+    detail.onHide();
+    assert.equal(detail._pollTimer, null);
+    assert.equal(detail.data.riderPolling, false);
+    detail.onShow();
+    await wait(250);
+    assert.ok(detail._pollTimer, '回到页面恢复轮询');
+    assert.equal(detail.data.riderPolling, true);
+    detail.onUnload();
+    assert.equal(detail._pollTimer, null);
+    assert.equal(detail.data.riderPolling, false);
+
+    // Rider assigned but no coordinates reported: friendly empty state, no map call.
+    const orderE = await createPaidOrder(Object.assign({}, deliveryBody, { note: '无定位' }));
+    const acceptedE = await api(`/api/rider/orders/${orderE}/accept`, {
+      method: 'POST',
+      token: freshToken,
+      body: { latitude: 36.06, longitude: 120.38, accuracy: 10 },
+    });
+    assert.equal(acceptedE.status, 200);
+    server.db.run('UPDATE orders SET rider_lat = NULL, rider_lng = NULL, rider_accuracy = NULL, rider_location_at = NULL WHERE id = :id', { id: orderE });
+    const noLocDetail = await api(`/api/orders/${orderE}`, { token: customerToken });
+    assert.ok(noLocDetail.data.order.rider, '骑手已接单仍返回骑手信息');
+    assert.equal(noLocDetail.data.order.riderLocation, null, '骑手位置缺失时返回 null');
+    detail2 = page('order-detail');
+    detail2.onLoad({ id: orderE });
+    await wait(250);
+    assert.equal(detail2.data.error, '');
+    assert.ok(detail2.data.order.rider);
+    assert.equal(detail2.data.riderLocation, null);
+    assert.equal(detail2.data.riderStatusText, '骑手已接单');
+    assert.equal(detail2.data.riderError, '');
+    const callsBeforeNoLoc = openLocationCalls.length;
+    await detail2.openRiderLocation();
+    assert.equal(openLocationCalls.length, callsBeforeNoLoc, '位置暂无时不打开地图');
+    assert.ok(log.some((entry) => entry[0] === 'toast' && /骑手位置暂未上报/.test(entry[1])));
+    detail2.onUnload();
+
+    // Delivered order: rider location disappears and no polling starts.
+    const deliveredB = await api(`/api/rider/orders/${orderB}/deliver`, {
+      method: 'POST',
+      token: riderToken,
+      body: { latitude: 36.08, longitude: 120.4, accuracy: 5 },
+    });
+    assert.equal(deliveredB.status, 200, JSON.stringify(deliveredB.data));
+    const afterDeliver = await api(`/api/orders/${orderB}`, { token: customerToken });
+    assert.equal(afterDeliver.data.order.status, 'completed');
+    assert.equal(afterDeliver.data.order.rider, null);
+    assert.equal(afterDeliver.data.order.riderLocation, null);
+    detail2 = page('order-detail');
+    detail2.onLoad({ id: orderB });
+    await wait(250);
+    assert.equal(detail2.data.order.status, 'completed');
+    assert.equal(detail2.data.riderLocation, null);
+    assert.equal(detail2.data.riderStatusText, '');
+    assert.equal(detail2.data.riderPolling, false);
+    assert.equal(detail2._pollTimer, null, '送达后不启动轮询');
+    detail2.onUnload();
+  } finally {
+    if (detail) detail.onUnload();
+    if (detail2) detail2.onUnload();
+    app.setSession(riderToken, riderUser);
+  }
 
   console.log('Rider workbench & realtime location smoke test passed');
 } finally {

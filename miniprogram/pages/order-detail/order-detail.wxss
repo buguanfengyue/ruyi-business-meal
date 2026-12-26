@@ -9,3 +9,15 @@
 .actions button { margin: 0; width: auto; padding: 0 40rpx; height: 76rpx; line-height: 76rpx; }
 .contact { margin-right: auto; margin-left: 28rpx; font-size: 28rpx; color: #333; display: flex; align-items: center; gap: 8rpx; }
 .contact-icon { width: 32rpx; height: 32rpx; }
+.rider-card { display: flex; flex-direction: column; gap: 12rpx; }
+.rider-head { display: flex; align-items: center; justify-content: space-between; }
+.rider-title-wrap { display: flex; align-items: center; gap: 12rpx; }
+.rider-dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: #2f8f46; }
+.rider-title { font-size: 32rpx; font-weight: 700; }
+.rider-badge { font-size: 22rpx; color: #2f8f46; background: #edf8ef; border-radius: 24rpx; padding: 4rpx 16rpx; }
+.rider-name { line-height: 1.5; }
+.rider-info { display: flex; flex-direction: column; gap: 6rpx; }
+.rider-time { font-size: 28rpx; color: #222; }
+.rider-empty { color: #a15c00; background: #fff7e6; border-radius: 10rpx; padding: 12rpx 16rpx; font-size: 24rpx; line-height: 1.5; }
+.rider-error { color: #b42318; background: #fff1f0; border-radius: 10rpx; padding: 12rpx 16rpx; font-size: 24rpx; line-height: 1.5; }
+.rider-btn { margin-top: 4rpx; height: 76rpx; line-height: 76rpx; font-size: 30rpx; }
