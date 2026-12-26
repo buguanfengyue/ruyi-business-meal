@@ -8,6 +8,7 @@ import { createPayments } from './wechat-pay.mjs';
 import { registerPublicRoutes } from './routes-public.mjs';
 import { registerAdminRoutes, createAdmin, refundIfNeeded } from './admin.mjs';
 import { registerRiderRoutes } from './rider.mjs';
+import { registerStaffJielongRoutes } from './staff-jielong.mjs';
 import { clientIp, createRateLimiter, createRouter, json, sendError } from './http.mjs';
 
 const SECURITY_HEADERS = {
@@ -40,11 +41,15 @@ export function createApp({ config, db = openDatabase(config.databasePath), logg
   if (!db.one('SELECT 1 AS x FROM admins LIMIT 1')) {
     logger.warn?.('[ruyi-api] no merchant admin yet: run `npm run admin:create -- <username>` or set ADMIN_USERNAME/ADMIN_PASSWORD');
   }
+  if (config.production && config.staff?.usingDefaultCode) {
+    logger.warn?.('[ruyi-api] STAFF_ACCESS_CODE 未配置，正在使用默认员工口令；上线前请设置自定义口令');
+  }
 
   const router = createRouter();
   const deps = { db, config, services, auth, payments, limiter, ip };
   registerPublicRoutes(router, deps);
   registerRiderRoutes(router, deps);
+  registerStaffJielongRoutes(router, deps);
   registerAdminRoutes(router, deps);
 
   function corsHeaders(req) {

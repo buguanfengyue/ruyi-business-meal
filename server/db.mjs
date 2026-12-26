@@ -208,6 +208,49 @@ const MIGRATIONS = [
   ALTER TABLE addresses ADD COLUMN latitude REAL;
   ALTER TABLE addresses ADD COLUMN longitude REAL;
   `,
+  // Staff-only fixed-format jielong (employee group order) inside the mini-program.
+  `
+  CREATE TABLE staff_members (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    joined_at TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX staff_members_enabled ON staff_members(enabled);
+  CREATE TABLE jielong_activities (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    deadline TEXT NOT NULL,
+    options_json TEXT NOT NULL,
+    recommended_index INTEGER NOT NULL DEFAULT 0,
+    notice TEXT NOT NULL DEFAULT '',
+    closed_at TEXT,
+    created_by TEXT NOT NULL REFERENCES users(id),
+    created_by_name TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX jielong_activities_created ON jielong_activities(created_at);
+  CREATE INDEX jielong_activities_creator ON jielong_activities(created_by);
+  CREATE TABLE jielong_entries (
+    id TEXT PRIMARY KEY,
+    activity_id TEXT NOT NULL REFERENCES jielong_activities(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    option_index INTEGER NOT NULL,
+    option_label TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 99),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (activity_id, user_id)
+  );
+  CREATE INDEX jielong_entries_activity ON jielong_entries(activity_id, created_at);
+  `,
 ];
 
 // node:sqlite rejects unknown names, undefined and booleans. Bind exactly the

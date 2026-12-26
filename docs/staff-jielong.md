@@ -1,0 +1,95 @@
+# 员工接龙（小程序内固定格式接龙）使用与配置说明
+
+「员工接龙」是小程序内部的员工专用功能：不接微信聊天工具、不接第三方接龙，全部数据存在本项目自己的 SQLite 数据库里。只有已登录并通过员工口令验证的员工才能查看、创建、参与任何接龙数据；非员工在服务端会被直接拒绝（401/403），并看不到任何接龙内容。
+
+## 1. 功能概览
+
+- **员工身份准入**：微信登录后输入员工口令，验证通过后登记到 `staff_members` 表（按 `user_id` 唯一，记录姓名、手机号、入职日期、是否启用、创建/更新时间）。同一微信用户再次进入自动识别为员工，无需重复输入口令。
+- **创建接龙**：员工可创建接龙活动，填写标题（如「今日员工餐」）、截止时间、套餐选项（至少 1 项，可手动录入多个，默认第一个为推荐，也可手动切换推荐项）、补充说明（选填）。固定格式说明固定为「姓名 + 套餐 + 份数 + 备注（备注选填）」。创建者可关闭/结束接龙。
+- **参与接龙**：员工填写姓名（默认带出员工姓名/昵称，可修改）、选择套餐（默认选中推荐选项）、份数（1–99，默认 1）、备注（选填，≤60 字）。每位员工在同一活动里只有一条记录；截止前可修改或取消自己的记录，重复提交即更新原记录。
+- **接龙名单与汇总**：按微信群接龙样式展示固定格式，如 `1. 张三 58元套餐 1份（备注）`；同时汇总「共 X 人 · 共 Y 份」以及每个选项各多少份。所有已验证员工可查看完整名单。
+- **截止/关闭锁定**：截止时间已过或活动已关闭后，服务端拒绝新增、修改、取消，返回 `409`；前端同时禁用表单并提示。
+- **入口位置**：「我的」页 →「员工接龙」（只对已登录用户展示）。非员工点击后先进入员工口令验证页，验证成功后进入接龙列表；员工再次进入直接进入列表。
+
+## 2. 员工口令配置（主人必读）
+
+员工口令只在服务端读取，绝不通过 `VITE_*` 或未授权接口暴露给前端。
+
+- **环境变量**：`STAFF_ACCESS_CODE`
+- **默认口令（未配置时回退）**：`ruyi-staff-2026`
+- **配置位置**：
+  - 本地开发：项目根目录 `.env`（可参考 `.env.example` 中的 `STAFF_ACCESS_CODE=` 说明；`.env` 已被 `.gitignore` 忽略，不要提交真实口令）。
+  - 服务器部署：`/etc/ruyi/ruyi.env`（或实际部署使用的环境变量文件）。
+- **修改方式**：把 `STAFF_ACCESS_CODE=` 改为自定义口令（建议 8 位以上、仅员工知晓），保存后**重启 API 服务**（如 `npm run api` 或对应的 systemd 服务）即可生效；已通过验证的员工记录不受影响，新员工需要用新口令验证。
+- 生产环境（`NODE_ENV=production`）若未配置 `STAFF_ACCESS_CODE`，启动日志会打印警告；**上线前请务必改成自定义口令**。
+- 如需停用某位员工：在数据库中将该员工的 `staff_members.enabled` 置为 `0`。停用后 `GET /api/staff/me` 返回 `isStaff:false`，所有 `/api/staff/jielong/*` 接口返回 `403 STAFF_DISABLED`。
+- 校验口令使用服务端常量时间比较（哈希后 `timingSafeEqual`），并按用户限流（`RATE_LIMIT_PER_MINUTE`，默认每分钟 30 次）。
+
+## 3. 接口列表
+
+所有接口均需携带小程序登录会话 `Authorization: Bearer <token>`（未登录返回 `401 AUTH_REQUIRED`）。
+
+| 方法 | 路径 | 说明 | 权限 |
+| --- | --- | --- | --- |
+| GET | `/api/staff/me` | 返回 `{ isStaff, staff }`；已是员工返回员工信息 `{ id, name, phone, joinedAt, enabled, createdAt, updatedAt }` | 已登录 |
+| POST | `/api/staff/verify` | 校验 `code`（员工口令）并登记/更新员工资料；可带 `name`、`phone`、`joinedAt`（`YYYY-MM-DD`）；口令为空 `400 CODE_REQUIRED`，口令错误 `403 INVALID_STAFF_CODE`，账号停用 `403 STAFF_DISABLED` | 已登录 |
+| GET | `/api/staff/jielong/activities?status=active\|ended\|all` | 活动列表（进行中/已结束/全部），含每项统计、我的记录与 `counts` | 员工 |
+| POST | `/api/staff/jielong/activities` | 创建活动：`{ title, deadline, options, recommendedIndex?, notice? }`，成功返回 `201` | 员工 |
+| GET | `/api/staff/jielong/activities/:id` | 活动详情 + 完整名单 + 汇总 + `myEntry` + 权限标记（`canJoin`、`canClose`、`isCreator`）；返回 `staffName` 供默认姓名使用 | 员工 |
+| POST | `/api/staff/jielong/activities/:id/entries` | 参与/修改自己的记录（同一活动同一员工 upsert）：`{ name, optionIndex?, quantity?, note? }`；新建 `201`、更新 `200` | 员工 |
+| DELETE | `/api/staff/jielong/activities/:id/entries/mine` | 取消自己的记录 | 员工 |
+| POST | `/api/staff/jielong/activities/:id/close` | 关闭接龙（仅创建者；重复关闭幂等；非创建者 `403 NOT_CREATOR`） | 员工 + 创建者 |
+
+未通过员工验证访问任何 `/api/staff/jielong/*` 返回 `403 STAFF_ONLY`（消息「仅员工可使用」），且响应不包含任何接龙标题/名单/统计；未登录返回 `401`。
+
+### 输入校验与错误码
+
+- 标题：必填，1–40 字，不能换行（`TITLE_REQUIRED` / `INVALID_TITLE`）
+- 选项：1–10 个，每个 1–20 字，不能换行、不能重复（`INVALID_OPTIONS` / `DUPLICATE_OPTION`）；`recommendedIndex` 默认 `0`（`INVALID_RECOMMENDED`）
+- 截止时间：`YYYY-MM-DD HH:mm` 或 ISO 时间，创建时必须晚于当前时间（`INVALID_DEADLINE` / `DEADLINE_PASSED`）；存储为 UTC ISO 字符串
+- 补充说明：选填，≤100 字（`INVALID_NOTICE`）
+- 姓名：必填，1–20 字（`INVALID_NAME`）
+- 套餐：必须为活动选项下标之一，不传默认推荐选项（`INVALID_OPTION`）
+- 份数：整数 1–99，不传默认 1（`INVALID_QUANTITY`）
+- 备注：选填，≤60 字，不能换行（`INVALID_NOTE`）
+- 活动已关闭 `409 JIELONG_CLOSED`；截止时间已过 `409 JIELONG_ENDED`；活动不存在 `404 JIELONG_NOT_FOUND`；未参与不能取消 `404 ENTRY_NOT_FOUND`
+
+## 4. 数据结构（`server/db.mjs` 迁移）
+
+- **`staff_members`**
+  - `id`（主键，`sm...`）、`user_id`（唯一，外键 `users.id`，级联删除）、`name`、`phone`、`joined_at`（入职日期 `YYYY-MM-DD`）、`enabled`（1/0）、`created_at`、`updated_at`
+- **`jielong_activities`**
+  - `id`（主键，`jl...`）、`title`、`deadline`（ISO UTC）、`options_json`（JSON 字符串数组）、`recommended_index`（默认 0）、`notice`、`closed_at`（关闭时间，NULL 表示未关闭）、`created_by`（外键 `users.id`）、`created_by_name`（创建时员工姓名快照）、`created_at`、`updated_at`
+  - 索引：`created_at`、`created_by`
+- **`jielong_entries`**
+  - `id`（主键，`je...`）、`activity_id`（外键 `jielong_activities.id`，级联删除）、`user_id`（外键 `users.id`，级联删除）、`name`、`option_index`、`option_label`（选项快照）、`quantity`（`CHECK 1..99`）、`note`、`created_at`、`updated_at`
+  - 约束：`UNIQUE (activity_id, user_id)`（同一活动每人仅一条）；索引 `(activity_id, created_at)`
+- 活动是否进行中由 `closed_at IS NULL && now < deadline` 实时计算，无需定时任务；名单顺序按提交时间排序，`text` 字段即固定格式 `1. 姓名 套餐 份数（备注）`。
+- 返回给前端的名单不包含 `user_id`、手机号等敏感字段；非员工完全无法访问任何接龙数据。
+
+## 5. 前端页面（`miniprogram/pages/staff-jielong/*`）
+
+已在 `miniprogram/app.json` 注册：
+
+- `pages/staff-jielong/verify/verify`：员工口令验证。进入先查 `/api/staff/me`，已是员工直接跳转列表；否则展示口令输入（可填姓名/入职日期），错误展示「员工口令不正确」等明确提示。
+- `pages/staff-jielong/list/list`：接龙列表（进行中/已结束），显示「共 X 人 · 共 Y 份」、各选项份数、我的记录；可发起接龙、进入详情；非员工/停用/未登录均有明确提示与操作按钮，不白屏。
+- `pages/staff-jielong/create/create`：发起接龙。标题、截止日期+时间、动态套餐选项（默认第一个为推荐，可「设为推荐」、添加/删除选项）、补充说明、固定格式说明。
+- `pages/staff-jielong/detail/detail`：活动详情 + 参与/修改/取消 + 关闭（仅创建者可见）。按固定字段填写：姓名、套餐（默认选推荐）、份数（1–99，默认 1）、备注（选填）；展示固定格式名单与汇总统计；截止/关闭后禁用表单并提示。
+- 「我的」页 `miniprogram/pages/me/me.js` 的 `present()` 中新增「员工接龙」行，仅在已登录时随 `rows` 展示。
+
+## 6. 主人需要做的步骤
+
+1. **部署后端**：把本次提交部署到 API 服务器（更新代码并重启 API 进程）。SQLite 迁移会在启动时自动执行（新增 `staff_members`、`jielong_activities`、`jielong_entries` 三张表），无需手工改表。
+2. **配置员工口令**：在服务器环境变量文件（如 `/etc/ruyi/ruyi.env`）中设置
+   ```
+   STAFF_ACCESS_CODE=你的自定义员工口令
+   ```
+   未设置时默认口令为 `ruyi-staff-2026`（仅供首次体验，上线前请修改）。保存后重启 API 服务。
+3. **重新编译/上传小程序**：微信开发者工具打开 `miniprogram`，确认 `miniprogram/config/env.js` 中 `USE_LOCAL` 为 `false`（生产/体验版用 HTTPS 域名），编译后上传新版本并提交审核/发布。员工手机上更新到新版本后，在「我的」页即可看到「员工接龙」。
+4. **本地联调（可选）**：在开发者工具临时将 `miniprogram/config/env.js` 的 `USE_LOCAL` 改为 `true`，本地启动 `npm run api`（会读取 `.env` 中的 `STAFF_ACCESS_CODE`），在「我的 → 员工接龙」输入 `.env` 里配置的口令（或默认 `ruyi-staff-2026`）验证；联调结束务必把 `USE_LOCAL` 改回 `false`，不要提交 `env.js` 改动。
+5. **停用员工（可选）**：在数据库执行 `UPDATE staff_members SET enabled = 0 WHERE user_id = '...'`（或用 SQLite 客户端修改），该员工之后所有接龙接口返回 403「员工账号已停用」。
+
+## 7. 测试
+
+- 新增 `scripts/smoke-staff-jielong.mjs`，并已加入 `package.json` 的 `test` 脚本与独立脚本 `npm run test:staff-jielong`。
+- 覆盖：配置读取/默认口令回退、未登录 401、非员工 403 且不泄露数据、口令错误/正确、员工登记持久化与免重复口令、创建活动各项校验、参与默认值（推荐选项/份数 1）、重复提交更新、取消、汇总统计、关闭（仅创建者）与截止后拒绝、停用员工拒绝，以及小程序验证/列表/创建/详情页面关键逻辑。

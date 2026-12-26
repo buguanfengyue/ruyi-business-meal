@@ -15,7 +15,7 @@
     "test:admin": "node scripts/smoke-admin.mjs",
     "test:pay": "node scripts/smoke-wechatpay.mjs",
     "test:mp": "node scripts/smoke-miniprogram.mjs",
-    "test": "node scripts/smoke-api.mjs && node scripts/smoke-auth.mjs && node scripts/smoke-phone-auth.mjs && node scripts/smoke-flow.mjs && node scripts/smoke-admin.mjs && node scripts/smoke-wechatpay.mjs && node scripts/smoke-miniprogram.mjs && node scripts/smoke-rider.mjs && node scripts/smoke-address-map.mjs",
+    "test": "node scripts/smoke-api.mjs && node scripts/smoke-auth.mjs && node scripts/smoke-phone-auth.mjs && node scripts/smoke-flow.mjs && node scripts/smoke-admin.mjs && node scripts/smoke-wechatpay.mjs && node scripts/smoke-miniprogram.mjs && node scripts/smoke-rider.mjs && node scripts/smoke-address-map.mjs && node scripts/smoke-staff-jielong.mjs",
     "test:race": "node scripts/race-check.mjs",
     "test:edge": "node scripts/edge-check.mjs",
     "test:load": "node scripts/load-baseline.mjs",
@@ -25,7 +25,8 @@
     "check:size": "node scripts/mp-size.mjs",
     "test:phone": "node scripts/smoke-phone-auth.mjs",
     "test:rider": "node scripts/smoke-rider.mjs",
-    "test:address-map": "node scripts/smoke-address-map.mjs"
+    "test:address-map": "node scripts/smoke-address-map.mjs",
+    "test:staff-jielong": "node scripts/smoke-staff-jielong.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "6.1.2",

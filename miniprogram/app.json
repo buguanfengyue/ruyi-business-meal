@@ -17,7 +17,11 @@
     "pages/info/info",
     "pages/auth/auth",
     "pages/legal/legal",
-    "pages/rider/rider"
+    "pages/rider/rider",
+    "pages/staff-jielong/verify/verify",
+    "pages/staff-jielong/list/list",
+    "pages/staff-jielong/create/create",
+    "pages/staff-jielong/detail/detail"
   ],
   "__usePrivacyCheck__": true,
   "window": {

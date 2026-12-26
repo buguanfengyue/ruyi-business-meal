@@ -11,10 +11,14 @@ const int = (value, fallback, min = 0) => {
   return Number.isFinite(number) && number >= min ? Math.floor(number) : fallback;
 };
 
+/** Fallback staff jielong access code when STAFF_ACCESS_CODE is not set. */
+export const DEFAULT_STAFF_ACCESS_CODE = 'ruyi-staff-2026';
+
 export function loadConfig(env = process.env) {
   const production = (env.NODE_ENV || 'development') === 'production';
   const authMode = String(env.WECHAT_AUTH_MODE || 'mock').trim().toLowerCase();
   const payMode = String(env.PAYMENT_MODE || 'mock').trim().toLowerCase();
+  const customStaffCode = String(env.STAFF_ACCESS_CODE || '').trim();
 
   const config = {
     production,
@@ -34,6 +38,12 @@ export function loadConfig(env = process.env) {
       username: String(env.ADMIN_USERNAME || '').trim(),
       password: String(env.ADMIN_PASSWORD || ''),
       sessionTtlSeconds: int(env.ADMIN_SESSION_TTL_SECONDS, 12 * 3600, 300),
+    },
+    staff: {
+      // Staff-only jielong verification code. Read on the server only; never
+      // exposed through VITE_* variables or any unauthenticated endpoint.
+      accessCode: customStaffCode || DEFAULT_STAFF_ACCESS_CODE,
+      usingDefaultCode: !customStaffCode,
     },
     auth: {
       mode: authMode,

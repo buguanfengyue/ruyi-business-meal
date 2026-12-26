@@ -1,0 +1,89 @@
+<view class="page detail-page">
+  <view wx:if="{{loading && !activity}}" class="empty">加载中…</view>
+  <view wx:elif="{{needLogin}}" class="empty">
+    <view>请先登录后使用员工接龙</view>
+    <button class="btn-red" bindtap="goAuth">去登录</button>
+  </view>
+  <view wx:elif="{{error}}" class="empty">
+    <view class="error-text">{{error}}</view>
+    <button wx:if="{{needVerify}}" class="btn-red" bindtap="goVerify">去验证员工口令</button>
+    <button wx:else class="btn-red" bindtap="retry">点击重试</button>
+  </view>
+  <block wx:elif="{{activity}}">
+    <view class="card head-card">
+      <view class="head-top">
+        <view class="title">{{activity.title}}</view>
+        <text class="status status-{{status}}">{{statusText}}</text>
+      </view>
+      <view class="label">截止时间：{{deadlineText}}{{closedAtText ? ' · 关闭于 ' + closedAtText : ''}}</view>
+      <view wx:if="{{creatorName}}" class="label">发起人：{{creatorName}}{{isCreator ? '（我）' : ''}}</view>
+      <view class="format-box">
+        <view class="format-title">固定格式接龙</view>
+        <view class="format-text">{{fixedFormatText}}</view>
+        <view class="label">仅允许按固定字段填写：姓名 + 套餐 + 份数（1-99）+ 备注（选填），不支持自由文本乱填。</view>
+      </view>
+      <view wx:if="{{notice}}" class="notice">{{notice}}</view>
+      <view class="summary">
+        <view class="summary-main">共 {{summary.totalPeople}} 人 · 共 {{summary.totalQuantity}} 份</view>
+        <view class="summary-options">
+          <text wx:for="{{summary.optionCounts}}" wx:key="index" class="summary-option">{{item.label}} {{item.quantity}}份</text>
+        </view>
+      </view>
+      <view wx:if="{{!canJoin}}" class="closed-hint">{{closed ? '接龙已关闭' : '接龙已截止'}}，无法新增、修改或取消记录</view>
+      <view wx:if="{{canClose}}" class="head-actions">
+        <button class="btn-ghost mini" loading="{{closing}}" bindtap="closeActivity">关闭接龙</button>
+      </view>
+    </view>
+
+    <view class="card participate-card">
+      <view class="section-title">{{hasEntry ? '修改我的接龙' : '我要接龙'}}</view>
+      <view wx:if="{{actionError}}" class="error-box">{{actionError}}</view>
+      <view class="field">
+        <text class="field-label">姓名 <text class="red">*</text></text>
+        <input class="input" placeholder="请输入姓名" value="{{form.name}}" maxlength="20" disabled="{{!canJoin}}" bindinput="onNameInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">套餐 <text class="red">*</text></text>
+        <view class="options">
+          <view
+            wx:for="{{options}}"
+            wx:key="index"
+            class="option {{item.selected ? 'selected' : ''}} {{canJoin ? '' : 'disabled'}}"
+            data-index="{{item.index}}"
+            bindtap="pickOption"
+          >
+            <text>{{item.label}}</text>
+            <text wx:if="{{item.recommended}}" class="rec">推荐</text>
+          </view>
+        </view>
+      </view>
+      <view class="field">
+        <text class="field-label">份数（1-99）</text>
+        <view class="qty-row">
+          <button class="qty-btn" data-delta="-1" disabled="{{!canJoin}}" bindtap="stepQuantity">-</button>
+          <input class="qty-input" type="number" maxlength="2" value="{{form.quantity}}" disabled="{{!canJoin}}" bindinput="onQuantityInput" />
+          <button class="qty-btn" data-delta="1" disabled="{{!canJoin}}" bindtap="stepQuantity">+</button>
+        </view>
+      </view>
+      <view class="field">
+        <text class="field-label">备注（选填，不超过 60 字）</text>
+        <input class="input" placeholder="如：不要辣 / 少米饭" value="{{form.note}}" maxlength="60" disabled="{{!canJoin}}" bindinput="onNoteInput" />
+      </view>
+      <view class="form-actions">
+        <button wx:if="{{hasEntry}}" class="btn-ghost mini" disabled="{{!canJoin}}" loading="{{cancelling}}" bindtap="cancelEntry">取消接龙</button>
+        <button class="btn-red mini" disabled="{{!canJoin}}" loading="{{submitting}}" bindtap="submitEntry">{{hasEntry ? '保存修改' : '提交接龙'}}</button>
+      </view>
+    </view>
+
+    <view class="card roster-card">
+      <view class="section-title">接龙名单（{{summary.totalPeople}}人）</view>
+      <view wx:if="{{entries.length}}" class="roster">
+        <view wx:for="{{entries}}" wx:key="id" class="roster-line {{item.mine ? 'mine' : ''}}">
+          <text class="roster-text">{{item.text}}</text>
+          <text wx:if="{{item.mine}}" class="mine-tag">我</text>
+        </view>
+      </view>
+      <view wx:else class="label empty-roster">还没有人接龙，快来抢第一位吧</view>
+    </view>
+  </block>
+</view>

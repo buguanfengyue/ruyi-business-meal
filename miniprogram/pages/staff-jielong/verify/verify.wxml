@@ -1,0 +1,30 @@
+<view class="page staff-page">
+  <view wx:if="{{loading}}" class="empty">正在校验员工身份…</view>
+  <view wx:elif="{{needLogin}}" class="empty">
+    <view>登录后使用员工接龙</view>
+    <button class="btn-red" bindtap="goAuth">去登录</button>
+  </view>
+  <block wx:else>
+    <view class="card verify-card">
+      <view class="verify-title">员工接龙</view>
+      <view class="label verify-desc">仅门店员工可使用。首次进入请输入员工口令完成验证；验证通过后同一微信再次进入无需重复输入。</view>
+      <view wx:if="{{error}}" class="error-box">{{error}}</view>
+      <view class="field">
+        <text class="field-label">员工口令 <text class="red">*</text></text>
+        <input class="input" password="{{true}}" placeholder="请输入员工口令" value="{{code}}" maxlength="40" bindinput="onCodeInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">姓名（默认带出微信昵称，可修改）</text>
+        <input class="input" placeholder="请输入员工姓名" value="{{name}}" maxlength="20" bindinput="onNameInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">入职日期（选填）</text>
+        <picker mode="date" value="{{joinedAt}}" bindchange="onJoinedAtChange">
+          <view class="picker-value">{{joinedAt || '选择入职日期'}}</view>
+        </picker>
+      </view>
+      <button class="btn-red verify-btn" loading="{{submitting}}" bindtap="submit">验证并进入</button>
+      <view class="label tip">员工口令由服务端配置（STAFF_ACCESS_CODE），如不清楚请联系店长/管理员。</view>
+    </view>
+  </block>
+</view>

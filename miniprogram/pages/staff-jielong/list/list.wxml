@@ -1,0 +1,60 @@
+<view class="page list-page">
+  <view wx:if="{{needLogin}}" class="empty">
+    <view>登录后使用员工接龙</view>
+    <button class="btn-red" bindtap="goAuth">去登录</button>
+  </view>
+  <block wx:else>
+    <view class="card staff-card">
+      <view class="staff-main">
+        <view class="staff-name">{{staff ? staff.name : '员工'}}</view>
+        <view class="label">员工接龙 · 仅员工可见 · 固定格式接龙</view>
+      </view>
+      <button class="btn-red mini" bindtap="openCreate">发起接龙</button>
+    </view>
+
+    <view class="scopes">
+      <view
+        wx:for="{{scopes}}"
+        wx:key="id"
+        class="scope {{scopeActive === index ? 'active' : ''}}"
+        data-index="{{index}}"
+        bindtap="pickScope"
+      >
+        <text>{{item.label}}</text>
+        <text wx:if="{{item.recommended}}" class="rec">推荐</text>
+        <text wx:if="{{item.count}}" class="count">{{item.count}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{loading}}" class="empty">加载中…</view>
+    <view wx:elif="{{error}}" class="empty">
+      <view class="error-text">{{error}}</view>
+      <button wx:if="{{needVerify}}" class="btn-red" bindtap="goVerify">去验证员工口令</button>
+      <button wx:else class="btn-red" bindtap="retry">点击重试</button>
+    </view>
+    <block wx:else>
+      <view wx:if="{{activities.length}}" class="activity-list">
+        <view
+          wx:for="{{activities}}"
+          wx:key="id"
+          class="card activity-card"
+          data-id="{{item.id}}"
+          bindtap="openDetail"
+        >
+          <view class="activity-head">
+            <text class="activity-title">{{item.title}}</text>
+            <text class="status status-{{item.status}}">{{item.statusText}}</text>
+          </view>
+          <view class="label">截止：{{item.deadlineText}}{{item.isCreator ? ' · 我发起的' : ''}}</view>
+          <view class="summary-text">{{item.summaryText}}</view>
+          <view wx:if="{{item.optionSummaryText}}" class="label">{{item.optionSummaryText}}</view>
+          <view wx:if="{{item.myEntryText}}" class="my-line">我的：{{item.myEntryText}}</view>
+        </view>
+      </view>
+      <view wx:else class="empty">
+        <view>{{emptyText}}</view>
+        <button class="btn-red" bindtap="openCreate">发起接龙</button>
+      </view>
+    </block>
+  </block>
+</view>

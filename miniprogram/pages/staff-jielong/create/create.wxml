@@ -1,0 +1,54 @@
+<view class="page create-page">
+  <view class="card">
+    <view class="section-title">发起员工接龙</view>
+    <view wx:if="{{error}}" class="error-box">
+      {{error}}
+      <view wx:if="{{needVerify}}" class="error-action" bindtap="goVerify">去验证员工口令 ›</view>
+      <view wx:elif="{{needLogin}}" class="error-action" bindtap="goAuth">去登录 ›</view>
+    </view>
+    <view class="field">
+      <text class="field-label">标题 <text class="red">*</text></text>
+      <input class="input" placeholder="如：今日员工餐" value="{{title}}" maxlength="40" bindinput="onTitleInput" />
+    </view>
+    <view class="field">
+      <text class="field-label">截止时间 <text class="red">*</text></text>
+      <view class="time-row">
+        <picker mode="date" value="{{date}}" bindchange="onDateChange">
+          <view class="picker-value">{{date}}</view>
+        </picker>
+        <picker mode="time" value="{{time}}" bindchange="onTimeChange">
+          <view class="picker-value">{{time}}</view>
+        </picker>
+      </view>
+      <view class="label">截止后员工将无法新增、修改或取消接龙；当前截止：{{deadlineText}}</view>
+    </view>
+    <view class="field">
+      <text class="field-label">套餐选项 <text class="red">*</text>（至少 1 项，默认第一个为推荐）</text>
+      <view wx:for="{{options}}" wx:key="key" class="option-row">
+        <input
+          class="input option-input"
+          placeholder="如：58元套餐"
+          value="{{item.label}}"
+          maxlength="20"
+          data-index="{{index}}"
+          bindinput="onOptionInput"
+        />
+        <view class="rec-btn {{item.recommended ? 'on' : ''}}" data-index="{{index}}" bindtap="pickRecommended">
+          {{item.recommended ? '推荐' : '设为推荐'}}
+        </view>
+        <view class="remove-btn" data-index="{{index}}" bindtap="removeOption">删除</view>
+      </view>
+      <button class="btn-ghost mini add-btn" bindtap="addOption">+ 添加选项</button>
+    </view>
+    <view class="field">
+      <text class="field-label">补充说明（选填）</text>
+      <input class="input" placeholder="如：请在 11:30 前完成接龙" value="{{notice}}" maxlength="100" bindinput="onNoticeInput" />
+    </view>
+    <view class="format-box">
+      <view class="format-title">固定格式说明</view>
+      <view class="format-text">{{fixedFormatText}}</view>
+      <view class="label">参与时只能填写：姓名、套餐选项、份数（1-99）、备注（选填），不允许自由文本乱填。</view>
+    </view>
+    <button class="btn-red submit-btn" loading="{{submitting}}" bindtap="submit">创建接龙</button>
+  </view>
+</view>
