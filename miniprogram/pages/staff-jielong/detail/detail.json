@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "接龙详情",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "privacy-popup": "/components/privacy-popup/privacy-popup"
+  }
 }

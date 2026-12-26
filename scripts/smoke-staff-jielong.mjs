@@ -56,6 +56,12 @@ const apiBase = `http://127.0.0.1:${server.address().port}`;
 const storage = {};
 const log = [];
 const clipboardCalls = [];
+const modalCalls = [];
+const scrollCalls = [];
+let privacyHook = null;
+let privacyAgreed = false;
+let clipboardMode = 'ok';
+let activePage = null;
 let loginCode = 'mock:staff-smoke-a';
 const wait = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -78,18 +84,50 @@ globalThis.wx = {
   switchTab: ({ url }) => { log.push(['switchTab', url]); },
   navigateBack: () => log.push(['navigateBack']),
   showToast: ({ title }) => log.push(['toast', title]),
-  showModal: ({ success }) => success && success({ confirm: true }),
+  showModal: (options) => {
+    modalCalls.push(options.title || '');
+    log.push(['modal', options.title || '', options.content || '']);
+    if (options.success) options.success({ confirm: true, cancel: false });
+  },
   makePhoneCall: () => {},
   setNavigationBarTitle: () => {},
   stopPullDownRefresh: () => {},
   showShareMenu: () => {},
-  setClipboardData: ({ data, success }) => {
+  pageScrollTo: (options) => {
+    scrollCalls.push(options);
+    log.push(['pageScrollTo', options.selector || '']);
+  },
+  onNeedPrivacyAuthorization: (hook) => { privacyHook = hook; },
+  getPrivacySetting: ({ success }) => success({
+    needAuthorization: !privacyAgreed,
+    privacyContractName: '《用户隐私保护指引》',
+  }),
+  openPrivacyContract: () => { log.push(['openPrivacyContract']); },
+  setClipboardData: ({ data, success, fail }) => {
     clipboardCalls.push(data);
+    const failWith = (err) => { if (fail) fail(err); };
+    if (clipboardMode === 'fail') {
+      failWith({ errMsg: 'setClipboardData:fail system error' });
+      return;
+    }
+    if (clipboardMode === 'privacy' && !privacyAgreed) {
+      const resolve = (result) => {
+        if (result && result.event === 'agree') {
+          privacyAgreed = true;
+          if (success) success({});
+        } else {
+          failWith({ errMsg: 'setClipboardData:fail privacy permission is not authorized', errno: 112 });
+        }
+      };
+      if (typeof privacyHook === 'function') privacyHook(resolve);
+      else failWith({ errMsg: 'setClipboardData:fail privacy permission is not authorized', errno: 112 });
+      return;
+    }
     if (success) success({});
   },
 };
 
-globalThis.getCurrentPages = () => [];
+globalThis.getCurrentPages = () => (activePage ? [activePage] : []);
 let app;
 const pages = {};
 let current;
@@ -99,13 +137,14 @@ globalThis.Page = (def) => { pages[current] = def; };
 function page(name) {
   const inst = Object.create(pages[name]);
   inst.data = JSON.parse(JSON.stringify(pages[name].data));
-  inst.setData = function setData(patch) {
+  inst.setData = function setData(patch, callback) {
     for (const [key, value] of Object.entries(patch)) {
       const parts = key.split('.');
       let target = this.data;
       while (parts.length > 1) target = target[parts.shift()];
       target[parts[0]] = value;
     }
+    if (typeof callback === 'function') callback();
   };
   return inst;
 }
@@ -177,6 +216,7 @@ try {
   const createWxml = fs.readFileSync(path.join(mpRoot, 'pages/staff-jielong/create/create.wxml'), 'utf8');
   const detailWxml = fs.readFileSync(path.join(mpRoot, 'pages/staff-jielong/detail/detail.wxml'), 'utf8');
   const detailJs = fs.readFileSync(path.join(mpRoot, 'pages/staff-jielong/detail/detail.js'), 'utf8');
+  const detailJson = JSON.parse(fs.readFileSync(path.join(mpRoot, 'pages/staff-jielong/detail/detail.json'), 'utf8'));
   const createJs = fs.readFileSync(path.join(mpRoot, 'pages/staff-jielong/create/create.js'), 'utf8');
   assert.match(verifyWxml, /员工口令/);
   assert.match(listJs, /进行中/);
@@ -207,10 +247,37 @@ try {
   assert.match(detailWxml, /bindtap="cancelEntry"/);
   assert.match(detailWxml, /disabled="\{\{!entries\.length\}\}"/);
   assert.match(detailWxml, /份数（正整数/);
+  assert.equal(detailJson.usingComponents['privacy-popup'], '/components/privacy-popup/privacy-popup', 'detail.json 注册 privacy-popup');
+  assert.match(detailWxml, /<privacy-popup/);
+  assert.match(detailWxml, /show="\{\{privacyShow\}\}"/);
+  assert.match(detailWxml, /contractName="\{\{privacyContractName\}\}"/);
+  assert.match(detailWxml, /bind:agree="onPrivacyAgree"/);
+  assert.match(detailWxml, /bind:disagree="onPrivacyDisagree"/);
+  assert.match(detailWxml, /暂无我的录入，请在上方新增客户订单/);
+  assert.match(detailWxml, /user-select="\{\{true\}\}"/);
+  assert.match(detailWxml, /\{\{copyFallbackText\}\}/);
+  assert.match(detailWxml, /bindtap="closeCopyFallback"/);
+  const orderHead = detailWxml.indexOf('head-card');
+  const orderForm = detailWxml.indexOf('id="order-form"');
+  const orderMy = detailWxml.indexOf('my-card');
+  const orderRoster = detailWxml.indexOf('roster-card');
+  assert.ok(detailWxml.includes('participate-card'));
+  assert.ok(orderHead >= 0 && orderForm > orderHead, '汇总卡片在新增订单表单之前');
+  assert.ok(orderMy > orderForm, '新增订单表单在我的录入之前');
+  assert.ok(orderRoster > orderMy, '接龙名单与复制按钮在详情页最下方');
   assert.match(detailJs, /\/api\/staff\/jielong\/activities/);
   assert.match(detailJs, /setClipboardData/);
   assert.match(detailJs, /已复制，可直接粘贴到微信发送/);
   assert.match(detailJs, /暂无接龙记录/);
+  assert.match(detailJs, /需先同意隐私保护指引才能复制/);
+  assert.match(detailJs, /复制失败，请长按下方文字手动复制/);
+  assert.match(detailJs, /handlePrivacyRequest/);
+  assert.match(detailJs, /onPrivacyAgree/);
+  assert.match(detailJs, /onPrivacyDisagree/);
+  assert.match(detailJs, /refreshPrivacySetting/);
+  assert.match(detailJs, /getPrivacySetting/);
+  assert.match(detailJs, /pageScrollTo/);
+  assert.match(detailJs, /'#order-form'/);
   assert.match(detailJs, /'PUT'/);
   assert.match(detailJs, /'DELETE'/);
   assert.ok(!detailJs.includes('/entries/mine'), '不再使用不精确的 entries/mine');
@@ -899,6 +966,8 @@ try {
 
   // 「我的录入」逐条修改：载入表单，份数可改 1000（不再限制 99），保存走 PUT。
   detailPage.editEntry(ev({ id: qianEntry.id }));
+  assert.ok(scrollCalls.length > 0, '点「修改」后滚动到上方表单区域');
+  assert.equal(scrollCalls.at(-1).selector, '#order-form');
   assert.equal(detailPage.data.editingEntryId, qianEntry.id);
   assert.equal(detailPage.data.form.name, '钱七');
   assert.equal(detailPage.data.form.optionIndex, 0);
@@ -950,6 +1019,79 @@ try {
   assert.equal(copiedLines[6], `7. 钱七 ${PKG_A} 1000份（改单）`);
   assert.ok(copiedLines.every((line) => !line.includes('今日员工餐') && !line.includes('共')), '复制文本不混入标题/汇总');
   assert.ok(toastTitles().includes('已复制，可直接粘贴到微信发送'));
+
+  // 隐私授权：未同意时点击复制先弹 privacy-popup，同意后自动继续复制成功。
+  activePage = detailPage;
+  privacyAgreed = false;
+  clipboardMode = 'privacy';
+  await detailPage.refreshPrivacySetting();
+  assert.equal(detailPage.data.privacyNeedAuth, true);
+  assert.equal(detailPage.data.privacyContractName, '《用户隐私保护指引》');
+  const copiedToastsBefore = toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length;
+  const clipBeforePrivacy = clipboardCalls.length;
+  detailPage.copyShareText();
+  await wait(0);
+  assert.equal(clipboardCalls.length, clipBeforePrivacy + 1);
+  assert.equal(clipboardCalls.at(-1), detailPage.data.shareText);
+  assert.equal(detailPage.data.privacyShow, true, '未同意隐私指引时先弹出隐私授权弹窗');
+  assert.equal(toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length, copiedToastsBefore, '同意前不提示复制成功');
+  detailPage.onPrivacyAgree();
+  assert.equal(detailPage.data.privacyShow, false);
+  assert.equal(detailPage.data.privacyNeedAuth, false);
+  assert.equal(privacyAgreed, true);
+  assert.equal(
+    toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length,
+    copiedToastsBefore + 1,
+    '同意隐私授权后自动继续复制成功',
+  );
+  assert.equal(detailPage.data.copyFallbackShow, false);
+  assert.equal(detailPage.data.copyError, '');
+
+  // 同意后再次复制不再弹隐私弹窗，直接成功。
+  detailPage.copyShareText();
+  assert.equal(detailPage.data.privacyShow, false);
+  assert.equal(
+    toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length,
+    copiedToastsBefore + 2,
+  );
+  assert.equal(detailPage.data.copyFallbackShow, false);
+
+  // 拒绝隐私授权：明确提示需先同意，并展示可长按手动复制的兜底文字。
+  privacyAgreed = false;
+  clipboardMode = 'privacy';
+  const modalBeforeReject = modalCalls.filter((title) => title === '复制提示').length;
+  const copiedToastsBeforeReject = toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length;
+  detailPage.copyShareText();
+  await wait(0);
+  assert.equal(detailPage.data.privacyShow, true);
+  detailPage.onPrivacyDisagree();
+  assert.equal(detailPage.data.privacyShow, false);
+  assert.equal(detailPage.data.copyError, '需先同意隐私保护指引才能复制');
+  assert.equal(detailPage.data.copyFallbackShow, true, '拒绝隐私授权后展示手动复制兜底');
+  assert.equal(detailPage.data.copyFallbackText, detailPage.data.shareText);
+  assert.ok(toastTitles().includes('需先同意隐私保护指引才能复制'));
+  assert.equal(toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length, copiedToastsBeforeReject, '拒绝时不提示复制成功');
+  assert.equal(modalCalls.filter((title) => title === '复制提示').length, modalBeforeReject + 1, '拒绝时只弹一次兜底提示');
+  detailPage.closeCopyFallback();
+  assert.equal(detailPage.data.copyFallbackShow, false);
+  assert.equal(detailPage.data.copyError, '');
+  assert.equal(detailPage.data.copyFallbackText, '');
+
+  // 其它复制失败（如系统错误）：同样展示可长按手动复制的兜底，而不是只 toast 失败。
+  privacyAgreed = true;
+  clipboardMode = 'fail';
+  detailPage.copyShareText();
+  assert.equal(detailPage.data.copyError, '复制失败，请长按下方文字手动复制');
+  assert.equal(detailPage.data.copyFallbackShow, true);
+  assert.equal(detailPage.data.copyFallbackText, detailPage.data.shareText);
+  assert.ok(toastTitles().includes('复制失败，请长按下方文字手动复制'));
+  assert.ok(modalCalls.includes('复制提示'));
+
+  // 恢复普通复制模式，后续关闭/截止后复制用例仍可直接成功。
+  clipboardMode = 'ok';
+  privacyAgreed = true;
+  activePage = null;
+  detailPage.closeCopyFallback();
 
   // 未登录时进入列表页展示登录引导。
   storage.ruyiLoggedOut = 1;

@@ -1,5 +1,6 @@
 const { request, ensureLogin } = require('../../../utils/request');
 const { formatTime, toast } = require('../../../utils/format');
+const { getPrivacySetting } = require('../../../utils/wechat-auth');
 const { FIXED_FORMAT_TEXT, describeStaffError, isLoggedOutError } = require('../../../utils/staff-jielong');
 
 function fallbackEntryText(entry, index) {
@@ -38,16 +39,24 @@ Page({
     submitting: false,
     cancelling: false,
     closing: false,
+    privacyShow: false,
+    privacyContractName: '',
+    privacyNeedAuth: false,
+    copyFallbackShow: false,
+    copyFallbackText: '',
+    copyError: '',
   },
 
   onLoad(query) {
     this._loaded = false;
     this.id = (query && query.id) || '';
     this.setData({ id: this.id });
+    this.refreshPrivacySetting();
     return this.load();
   },
 
   onShow() {
+    this.refreshPrivacySetting();
     if (this.id && this._loaded) return this.load();
     return Promise.resolve();
   },
@@ -79,6 +88,45 @@ Page({
       url: '/pages/staff-jielong/list/list',
       fail: () => wx.navigateTo({ url: '/pages/staff-jielong/list/list' }),
     });
+  },
+
+  async refreshPrivacySetting() {
+    const setting = await getPrivacySetting();
+    if (!setting) return;
+    this.setData({
+      privacyContractName: setting.contractName,
+      privacyNeedAuth: setting.needAuthorization,
+    });
+  },
+
+  // 由 app.js 的 wx.onNeedPrivacyAuthorization 转交过来：复制接龙文字等隐私接口调用前先弹窗征得同意。
+  async handlePrivacyRequest(resolve) {
+    this._privacyResolve = resolve;
+    this._privacyRejected = false;
+    const setting = await getPrivacySetting();
+    this.setData({
+      privacyShow: true,
+      privacyContractName: (setting && setting.contractName) || this.data.privacyContractName || '',
+      privacyNeedAuth: setting ? setting.needAuthorization : this.data.privacyNeedAuth,
+    });
+  },
+
+  onPrivacyAgree() {
+    const resolve = this._privacyResolve;
+    this._privacyResolve = null;
+    this.setData({ privacyShow: false, privacyNeedAuth: false });
+    if (resolve) resolve({ buttonId: 'privacy-agree-btn', event: 'agree' });
+    this.refreshPrivacySetting();
+  },
+
+  onPrivacyDisagree() {
+    const resolve = this._privacyResolve;
+    this._privacyResolve = null;
+    this._privacyRejected = true;
+    this._copying = false;
+    this.setData({ privacyShow: false });
+    if (resolve) resolve({ event: 'disagree' });
+    this.showCopyFallback('需先同意隐私保护指引才能复制');
   },
 
   async load() {
@@ -251,6 +299,11 @@ Page({
         note: entry.note || '',
       },
       actionError: '',
+    }, () => {
+      // 表单在详情页上方，点「修改」后滚动到表单区域便于直接编辑。
+      if (typeof wx.pageScrollTo === 'function') {
+        wx.pageScrollTo({ selector: '#order-form', duration: 200, fail: () => {} });
+      }
     });
   },
 
@@ -396,6 +449,30 @@ Page({
     }
   },
 
+  showCopyFallback(message) {
+    const text = String(this.data.shareText || '').trim();
+    const already = this.data.copyFallbackShow && this.data.copyError === message;
+    this.setData({
+      copyFallbackShow: Boolean(text),
+      copyFallbackText: text,
+      copyError: message,
+    });
+    if (already) return;
+    toast(message);
+    if (typeof wx.showModal === 'function') {
+      wx.showModal({
+        title: '复制提示',
+        content: `${message}。可长按页面中的接龙文字手动全选复制。`,
+        showCancel: false,
+        confirmText: '知道了',
+      });
+    }
+  },
+
+  closeCopyFallback() {
+    this.setData({ copyFallbackShow: false, copyFallbackText: '', copyError: '' });
+  },
+
   copyShareText() {
     const text = String(this.data.shareText || '').trim();
     const entries = this.data.entries || [];
@@ -403,10 +480,31 @@ Page({
       toast('暂无接龙记录');
       return;
     }
+    if (this._copying) return;
+    const complete = () => {
+      this._copying = false;
+      this._privacyRejected = false;
+      this.setData({ copyFallbackShow: false, copyFallbackText: '', copyError: '' });
+      toast('已复制，可直接粘贴到微信发送');
+    };
+    const fail = (err) => {
+      this._copying = false;
+      const errMsg = (err && (err.errMsg || err.message)) || '';
+      const rejected = Boolean(this._privacyRejected) || /privacy|deny|auth/i.test(errMsg);
+      const message = rejected ? '需先同意隐私保护指引才能复制' : '复制失败，请长按下方文字手动复制';
+      this._privacyRejected = false;
+      this.showCopyFallback(message);
+    };
+    if (typeof wx.setClipboardData !== 'function') {
+      this.showCopyFallback('当前微信版本不支持一键复制，请长按下方文字手动复制');
+      return;
+    }
+    this._copying = true;
+    this._privacyRejected = false;
     wx.setClipboardData({
       data: text,
-      success: () => toast('已复制，可直接粘贴到微信发送'),
-      fail: () => toast('复制失败，请长按名单手动复制'),
+      success: complete,
+      fail,
     });
   },
 });

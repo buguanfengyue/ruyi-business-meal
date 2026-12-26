@@ -35,40 +35,7 @@
       </view>
     </view>
 
-    <view class="card roster-card">
-      <view class="section-head">
-        <view class="section-title">接龙名单（{{summary.totalPeople}}人）</view>
-        <button
-          class="btn-ghost mini copy-btn"
-          disabled="{{!entries.length}}"
-          bindtap="copyShareText"
-        >复制接龙文字（转发微信）</button>
-      </view>
-      <view wx:if="{{entries.length}}" class="roster">
-        <view wx:for="{{entries}}" wx:key="id" class="roster-line {{item.mine ? 'mine' : ''}}">
-          <text class="roster-text">{{item.text}}</text>
-          <text wx:if="{{item.mine}}" class="mine-tag">我的</text>
-        </view>
-      </view>
-      <view wx:else class="label empty-roster">暂无接龙记录</view>
-      <view class="label copy-tip">复制后每行均为「序号. 客户姓名 套餐 份数（备注）」纯文字，可直接粘贴到微信发送。</view>
-    </view>
-
-    <view class="card my-card">
-      <view class="section-title">我的录入（{{myEntries.length}} 条）</view>
-      <view wx:if="{{myEntries.length}}" class="my-list">
-        <view wx:for="{{myEntries}}" wx:key="id" class="my-row">
-          <view class="my-text">{{item.text}}</view>
-          <view class="my-actions">
-            <button class="btn-ghost mini" data-id="{{item.id}}" disabled="{{!canJoin}}" bindtap="editEntry">修改</button>
-            <button class="btn-ghost mini danger" data-id="{{item.id}}" disabled="{{!canJoin || cancelling}}" bindtap="cancelEntry">取消</button>
-          </view>
-        </view>
-      </view>
-      <view wx:else class="label empty-roster">暂无我的录入，请在下方新增客户订单</view>
-    </view>
-
-    <view class="card participate-card">
+    <view class="card participate-card" id="order-form">
       <view class="section-title">{{editingEntryId ? '修改客户订单' : '新增客户订单'}}</view>
       <view wx:if="{{actionError}}" class="error-box">{{actionError}}</view>
       <view class="field">
@@ -107,5 +74,54 @@
         <button class="btn-red mini" disabled="{{!canJoin}}" loading="{{submitting}}" bindtap="submitEntry">{{editingEntryId ? '保存修改' : '提交订单'}}</button>
       </view>
     </view>
+
+    <view class="card my-card">
+      <view class="section-title">我的录入（{{myEntries.length}} 条）</view>
+      <view wx:if="{{myEntries.length}}" class="my-list">
+        <view wx:for="{{myEntries}}" wx:key="id" class="my-row">
+          <view class="my-text">{{item.text}}</view>
+          <view class="my-actions">
+            <button class="btn-ghost mini" data-id="{{item.id}}" disabled="{{!canJoin}}" bindtap="editEntry">修改</button>
+            <button class="btn-ghost mini danger" data-id="{{item.id}}" disabled="{{!canJoin || cancelling}}" bindtap="cancelEntry">取消</button>
+          </view>
+        </view>
+      </view>
+      <view wx:else class="label empty-roster">暂无我的录入，请在上方新增客户订单</view>
+    </view>
+
+    <view class="card roster-card">
+      <view class="section-head">
+        <view class="section-title">接龙名单（{{summary.totalPeople}}人）</view>
+        <button
+          class="btn-ghost mini copy-btn"
+          disabled="{{!entries.length}}"
+          bindtap="copyShareText"
+        >复制接龙文字（转发微信）</button>
+      </view>
+      <view wx:if="{{entries.length}}" class="roster">
+        <view wx:for="{{entries}}" wx:key="id" class="roster-line {{item.mine ? 'mine' : ''}}">
+          <text class="roster-text" user-select="{{true}}">{{item.text}}</text>
+          <text wx:if="{{item.mine}}" class="mine-tag">我的</text>
+        </view>
+      </view>
+      <view wx:else class="label empty-roster">暂无接龙记录</view>
+      <view wx:if="{{copyError}}" class="copy-error">{{copyError}}</view>
+      <view wx:if="{{copyFallbackShow}}" class="copy-fallback">
+        <view class="copy-fallback-title">手动复制</view>
+        <view class="label">请长按下方文字全选复制：</view>
+        <text class="copy-fallback-text" user-select="{{true}}">{{copyFallbackText}}</text>
+        <view class="copy-fallback-actions">
+          <button class="btn-ghost mini" bindtap="closeCopyFallback">收起</button>
+        </view>
+      </view>
+      <view class="label copy-tip">复制后每行均为「序号. 客户姓名 套餐 份数（备注）」纯文字，可直接粘贴到微信发送。</view>
+    </view>
   </block>
 </view>
+
+<privacy-popup
+  show="{{privacyShow}}"
+  contractName="{{privacyContractName}}"
+  bind:agree="onPrivacyAgree"
+  bind:disagree="onPrivacyDisagree"
+/>
