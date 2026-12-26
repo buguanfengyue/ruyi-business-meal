@@ -20,7 +20,7 @@
       <view class="format-box">
         <view class="format-title">固定格式接龙</view>
         <view class="format-text">{{fixedFormatText}}</view>
-        <view class="label">仅允许按固定字段填写：姓名 + 套餐 + 份数（1-99）+ 备注（选填），不支持自由文本乱填。</view>
+        <view class="label">仅允许按固定字段填写：客户姓名 + 套餐 + 份数（正整数）+ 备注（选填），不支持自由文本乱填。</view>
       </view>
       <view wx:if="{{notice}}" class="notice">{{notice}}</view>
       <view class="summary">
@@ -35,12 +35,45 @@
       </view>
     </view>
 
+    <view class="card roster-card">
+      <view class="section-head">
+        <view class="section-title">接龙名单（{{summary.totalPeople}}人）</view>
+        <button
+          class="btn-ghost mini copy-btn"
+          disabled="{{!entries.length}}"
+          bindtap="copyShareText"
+        >复制接龙文字（转发微信）</button>
+      </view>
+      <view wx:if="{{entries.length}}" class="roster">
+        <view wx:for="{{entries}}" wx:key="id" class="roster-line {{item.mine ? 'mine' : ''}}">
+          <text class="roster-text">{{item.text}}</text>
+          <text wx:if="{{item.mine}}" class="mine-tag">我的</text>
+        </view>
+      </view>
+      <view wx:else class="label empty-roster">暂无接龙记录</view>
+      <view class="label copy-tip">复制后每行均为「序号. 客户姓名 套餐 份数（备注）」纯文字，可直接粘贴到微信发送。</view>
+    </view>
+
+    <view class="card my-card">
+      <view class="section-title">我的录入（{{myEntries.length}} 条）</view>
+      <view wx:if="{{myEntries.length}}" class="my-list">
+        <view wx:for="{{myEntries}}" wx:key="id" class="my-row">
+          <view class="my-text">{{item.text}}</view>
+          <view class="my-actions">
+            <button class="btn-ghost mini" data-id="{{item.id}}" disabled="{{!canJoin}}" bindtap="editEntry">修改</button>
+            <button class="btn-ghost mini danger" data-id="{{item.id}}" disabled="{{!canJoin || cancelling}}" bindtap="cancelEntry">取消</button>
+          </view>
+        </view>
+      </view>
+      <view wx:else class="label empty-roster">暂无我的录入，请在下方新增客户订单</view>
+    </view>
+
     <view class="card participate-card">
-      <view class="section-title">{{hasEntry ? '修改我的接龙' : '我要接龙'}}</view>
+      <view class="section-title">{{editingEntryId ? '修改客户订单' : '新增客户订单'}}</view>
       <view wx:if="{{actionError}}" class="error-box">{{actionError}}</view>
       <view class="field">
-        <text class="field-label">姓名 <text class="red">*</text></text>
-        <input class="input" placeholder="请输入姓名" value="{{form.name}}" maxlength="20" disabled="{{!canJoin}}" bindinput="onNameInput" />
+        <text class="field-label">客户姓名 <text class="red">*</text></text>
+        <input class="input" placeholder="请输入客户姓名" value="{{form.name}}" maxlength="20" disabled="{{!canJoin}}" bindinput="onNameInput" />
       </view>
       <view class="field">
         <text class="field-label">套餐 <text class="red">*</text></text>
@@ -58,10 +91,10 @@
         </view>
       </view>
       <view class="field">
-        <text class="field-label">份数（1-99）</text>
+        <text class="field-label">份数（正整数，默认 1）</text>
         <view class="qty-row">
           <button class="qty-btn" data-delta="-1" disabled="{{!canJoin}}" bindtap="stepQuantity">-</button>
-          <input class="qty-input" type="number" maxlength="2" value="{{form.quantity}}" disabled="{{!canJoin}}" bindinput="onQuantityInput" />
+          <input class="qty-input" type="number" maxlength="9" value="{{form.quantity}}" disabled="{{!canJoin}}" bindinput="onQuantityInput" />
           <button class="qty-btn" data-delta="1" disabled="{{!canJoin}}" bindtap="stepQuantity">+</button>
         </view>
       </view>
@@ -70,20 +103,9 @@
         <input class="input" placeholder="如：不要辣 / 少米饭" value="{{form.note}}" maxlength="60" disabled="{{!canJoin}}" bindinput="onNoteInput" />
       </view>
       <view class="form-actions">
-        <button wx:if="{{hasEntry}}" class="btn-ghost mini" disabled="{{!canJoin}}" loading="{{cancelling}}" bindtap="cancelEntry">取消接龙</button>
-        <button class="btn-red mini" disabled="{{!canJoin}}" loading="{{submitting}}" bindtap="submitEntry">{{hasEntry ? '保存修改' : '提交接龙'}}</button>
+        <button wx:if="{{editingEntryId}}" class="btn-ghost mini" bindtap="cancelEdit">取消修改</button>
+        <button class="btn-red mini" disabled="{{!canJoin}}" loading="{{submitting}}" bindtap="submitEntry">{{editingEntryId ? '保存修改' : '提交订单'}}</button>
       </view>
-    </view>
-
-    <view class="card roster-card">
-      <view class="section-title">接龙名单（{{summary.totalPeople}}人）</view>
-      <view wx:if="{{entries.length}}" class="roster">
-        <view wx:for="{{entries}}" wx:key="id" class="roster-line {{item.mine ? 'mine' : ''}}">
-          <text class="roster-text">{{item.text}}</text>
-          <text wx:if="{{item.mine}}" class="mine-tag">我</text>
-        </view>
-      </view>
-      <view wx:else class="label empty-roster">还没有人接龙，快来抢第一位吧</view>
     </view>
   </block>
 </view>

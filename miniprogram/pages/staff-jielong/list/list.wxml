@@ -48,7 +48,7 @@
           <view class="label">截止：{{item.deadlineText}}{{item.isCreator ? ' · 我发起的' : ''}}</view>
           <view class="summary-text">{{item.summaryText}}</view>
           <view wx:if="{{item.optionSummaryText}}" class="label">{{item.optionSummaryText}}</view>
-          <view wx:if="{{item.myEntryText}}" class="my-line">我的：{{item.myEntryText}}</view>
+          <view wx:if="{{item.myEntryCount}}" class="my-line">我的录入（{{item.myEntryCount}} 条）：{{item.myEntriesText}}</view>
         </view>
       </view>
       <view wx:else class="empty">

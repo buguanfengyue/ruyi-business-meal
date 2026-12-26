@@ -55,6 +55,7 @@ const apiBase = `http://127.0.0.1:${server.address().port}`;
 /* ---------- wx runtime stub ---------- */
 const storage = {};
 const log = [];
+const clipboardCalls = [];
 let loginCode = 'mock:staff-smoke-a';
 const wait = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -82,6 +83,10 @@ globalThis.wx = {
   setNavigationBarTitle: () => {},
   stopPullDownRefresh: () => {},
   showShareMenu: () => {},
+  setClipboardData: ({ data, success }) => {
+    clipboardCalls.push(data);
+    if (success) success({});
+  },
 };
 
 globalThis.getCurrentPages = () => [];
@@ -194,9 +199,21 @@ try {
   assert.match(detailWxml, /固定格式/);
   assert.match(detailWxml, /推荐/);
   assert.match(detailWxml, /关闭接龙/);
-  assert.match(detailWxml, /取消接龙/);
-  assert.match(detailWxml, /提交接龙/);
+  assert.match(detailWxml, /新增客户订单/);
+  assert.match(detailWxml, /我的录入/);
+  assert.match(detailWxml, /复制接龙文字（转发微信）/);
+  assert.match(detailWxml, /bindtap="copyShareText"/);
+  assert.match(detailWxml, /bindtap="editEntry"/);
+  assert.match(detailWxml, /bindtap="cancelEntry"/);
+  assert.match(detailWxml, /disabled="\{\{!entries\.length\}\}"/);
+  assert.match(detailWxml, /份数（正整数/);
   assert.match(detailJs, /\/api\/staff\/jielong\/activities/);
+  assert.match(detailJs, /setClipboardData/);
+  assert.match(detailJs, /已复制，可直接粘贴到微信发送/);
+  assert.match(detailJs, /暂无接龙记录/);
+  assert.match(detailJs, /'PUT'/);
+  assert.match(detailJs, /'DELETE'/);
+  assert.ok(!detailJs.includes('/entries/mine'), '不再使用不精确的 entries/mine');
   assert.match(createJs, /recommendedIndex/);
   assert.match(createJs, /\/api\/staff\/jielong\/packages/);
   assert.ok(!createJs.includes('onOptionInput'), '移除自由输入套餐逻辑');
@@ -232,6 +249,9 @@ try {
   const nonStaffPackages = await api('/api/staff/jielong/packages', { token: tokenE });
   expectError(nonStaffPackages, 403, 'STAFF_ONLY');
   assert.ok(!JSON.stringify(nonStaffPackages.data).includes('如一科会餐'), '非员工看不到真实套餐');
+  expectError(await api('/api/staff/jielong/activities/jl_missing/entries', { method: 'POST', token: tokenA, body: { name: 'x' } }), 403, 'STAFF_ONLY');
+  expectError(await api('/api/staff/jielong/activities/jl_missing/entries/je_missing', { method: 'PUT', token: tokenA, body: { name: 'x' } }), 403, 'STAFF_ONLY');
+  expectError(await api('/api/staff/jielong/activities/jl_missing/entries/je_missing', { method: 'DELETE', token: tokenA }), 403, 'STAFF_ONLY');
 
   const emptyCode = expectError(await api('/api/staff/verify', { method: 'POST', token: tokenA, body: { code: '' } }), 400, 'CODE_REQUIRED');
   assert.match(emptyCode.message, /口令/);
@@ -397,56 +417,75 @@ try {
   expectError(nonStaffDetail, 403, 'STAFF_ONLY');
   assert.ok(!JSON.stringify(nonStaffDetail.data).includes('今日员工餐'), '非员工响应不泄露接龙标题');
   expectError(await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenE, body: { name: '偷看' } }), 403, 'STAFF_ONLY');
-  expectError(await api(`/api/staff/jielong/activities/${activity1Id}/entries/mine`, { method: 'DELETE', token: tokenE }), 403, 'STAFF_ONLY');
+  expectError(await api(`/api/staff/jielong/activities/${activity1Id}/entries/je_missing`, { method: 'DELETE', token: tokenE }), 403, 'STAFF_ONLY');
   expectError(await api(`/api/staff/jielong/activities/${activity1Id}/close`, { method: 'POST', token: tokenE }), 403, 'STAFF_ONLY');
 
-  /* ---------- 5. participation defaults / duplicate update / validation / summary ---------- */
+  /* ---------- 5. customer-order entries: multi per staff, no 99 cap, duplicate rules, edit/cancel/ownership ---------- */
   const detailForB = await api(`/api/staff/jielong/activities/${activity1Id}`, { token: tokenB });
   assert.equal(detailForB.status, 200);
   assert.equal(detailForB.data.staffName, '李四');
   assert.equal(detailForB.data.activity.isCreator, false);
   assert.equal(detailForB.data.activity.canClose, false);
-  assert.equal(detailForB.data.activity.myEntry, null);
+  assert.deepEqual(detailForB.data.activity.entries, []);
+  assert.deepEqual(detailForB.data.activity.myEntries, []);
+  assert.equal(detailForB.data.activity.shareText, '');
+  assert.equal(detailForB.data.activity.myEntry, undefined, '不再有单条 myEntry');
 
-  const joinB1 = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenB, body: { name: '李四' } });
-  assert.equal(joinB1.status, 201, JSON.stringify(joinB1.data));
-  assert.equal(joinB1.data.created, true);
-  assert.equal(joinB1.data.entry.optionIndex, 0, '未选套餐时默认推荐/第一个选项');
-  assert.equal(joinB1.data.entry.optionLabel, PKG_58);
-  assert.equal(joinB1.data.entry.quantity, 1, '未填份数默认 1');
-  assert.equal(joinB1.data.entry.note, '');
-  assert.equal(joinB1.data.entry.text, `1. 李四 ${PKG_58} 1份`);
-  assert.equal(joinB1.data.activity.summary.totalPeople, 1);
-  assert.equal(joinB1.data.activity.summary.totalQuantity, 1);
+  // 同一员工 B 可录入多条不同客户订单；未选套餐默认推荐项，份数默认 1。
+  const entryB1Res = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenB, body: { name: '李四' } });
+  assert.equal(entryB1Res.status, 201, JSON.stringify(entryB1Res.data));
+  assert.equal(entryB1Res.data.created, true);
+  const entryB1 = entryB1Res.data.entry;
+  assert.ok(entryB1.id);
+  assert.equal(entryB1.optionIndex, 0, '未选套餐时默认推荐/第一个选项');
+  assert.equal(entryB1.optionLabel, PKG_58);
+  assert.equal(entryB1.quantity, 1, '未填份数默认 1');
+  assert.equal(entryB1.note, '');
+  assert.equal(entryB1.seq, 1);
+  assert.equal(entryB1.mine, true);
+  assert.equal(entryB1.text, `1. 李四 ${PKG_58} 1份`);
+  assert.equal(entryB1Res.data.activity.summary.totalPeople, 1);
+  assert.equal(entryB1Res.data.activity.summary.totalQuantity, 1);
+  assert.equal(entryB1Res.data.activity.shareText, `1. 李四 ${PKG_58} 1份`);
+  assert.deepEqual(entryB1Res.data.activity.entries.map((item) => item.id), [entryB1.id]);
 
-  const joinB2 = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
-    method: 'POST', token: tokenB, body: { name: '李四', optionIndex: 1, quantity: 2, note: '不要辣' },
+  const entryB2Res = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
+    method: 'POST', token: tokenB, body: { name: '王五', optionIndex: 1, quantity: 2, note: '不要辣' },
   });
-  assert.equal(joinB2.status, 200, '重复提交更新原记录');
-  assert.equal(joinB2.data.created, false);
-  assert.equal(joinB2.data.entry.id, joinB1.data.entry.id, '同一活动同一员工仅一条记录');
-  assert.equal(joinB2.data.entry.optionLabel, PKG_A);
-  assert.equal(joinB2.data.entry.quantity, 2);
-  assert.equal(joinB2.data.entry.note, '不要辣');
-  assert.equal(joinB2.data.entry.text, `1. 李四 ${PKG_A} 2份（不要辣）`);
+  assert.equal(entryB2Res.status, 201, '同一员工可录入多条客户订单');
+  const entryB2 = entryB2Res.data.entry;
+  assert.notEqual(entryB2.id, entryB1.id);
+  assert.equal(entryB2.text, `2. 王五 ${PKG_A} 2份（不要辣）`);
+  assert.equal(entryB2Res.data.activity.summary.totalPeople, 2);
+  assert.equal(entryB2Res.data.activity.summary.totalQuantity, 3);
   assert.equal(server.db.one(
     'SELECT COUNT(*) AS n FROM jielong_entries WHERE activity_id = :a AND user_id = :u',
     { a: activity1Id, u: 'mock_staff-smoke-b' },
-  ).n, 1);
-  assert.equal(joinB2.data.activity.entries.length, 1);
-  assert.deepEqual(joinB2.data.activity.summary.optionCounts[0], { index: 0, label: PKG_58, people: 0, quantity: 0 });
-  assert.deepEqual(joinB2.data.activity.summary.optionCounts[1], { index: 1, label: PKG_A, people: 1, quantity: 2 });
+  ).n, 2, '同一员工在同一活动可有多条记录');
+
+  // 份数不再限制 1-99：120、1000 均允许。
+  const entryB3Res = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
+    method: 'POST', token: tokenB, body: { name: '大份客户', optionIndex: 0, quantity: 120 },
+  });
+  assert.equal(entryB3Res.status, 201, JSON.stringify(entryB3Res.data));
+  const entryB3 = entryB3Res.data.entry;
+  assert.equal(entryB3.quantity, 120);
+  assert.equal(entryB3.text, `3. 大份客户 ${PKG_58} 120份`);
+  assert.equal(entryB3Res.data.activity.summary.totalPeople, 3);
+  assert.equal(entryB3Res.data.activity.summary.totalQuantity, 123);
 
   const invalidEntries = [
-    [{ name: '李四', quantity: 0 }, 'INVALID_QUANTITY'],
-    [{ name: '李四', quantity: 100 }, 'INVALID_QUANTITY'],
-    [{ name: '李四', quantity: 1.5 }, 'INVALID_QUANTITY'],
-    [{ name: '李四', optionIndex: 2 }, 'INVALID_OPTION'],
-    [{ name: '李四', optionIndex: -1 }, 'INVALID_OPTION'],
+    [{ name: '不合格', quantity: 0 }, 'INVALID_QUANTITY'],
+    [{ name: '不合格', quantity: -1 }, 'INVALID_QUANTITY'],
+    [{ name: '不合格', quantity: 1.5 }, 'INVALID_QUANTITY'],
+    [{ name: '不合格', quantity: 'abc' }, 'INVALID_QUANTITY'],
+    [{ name: '不合格', quantity: '9007199254740993' }, 'INVALID_QUANTITY'],
+    [{ name: '不合格', optionIndex: 2 }, 'INVALID_OPTION'],
+    [{ name: '不合格', optionIndex: -1 }, 'INVALID_OPTION'],
     [{ name: '' }, 'INVALID_NAME'],
     [{ name: '名'.repeat(21) }, 'INVALID_NAME'],
-    [{ name: '李四', note: '备'.repeat(61) }, 'INVALID_NOTE'],
-    [{ name: '李四', note: '第一行\n第二行' }, 'INVALID_NOTE'],
+    [{ name: '不合格', note: '备'.repeat(61) }, 'INVALID_NOTE'],
+    [{ name: '不合格', note: '第一行\n第二行' }, 'INVALID_NOTE'],
   ];
   for (const [body, code] of invalidEntries) {
     expectError(
@@ -454,65 +493,169 @@ try {
       400, code,
     );
   }
-  const bStill = await api(`/api/staff/jielong/activities/${activity1Id}`, { token: tokenB });
-  assert.equal(bStill.data.activity.myEntry.optionLabel, PKG_A, '校验失败不覆盖原记录');
-  assert.equal(bStill.data.activity.myEntry.quantity, 2);
+  const afterInvalid = await api(`/api/staff/jielong/activities/${activity1Id}`, { token: tokenB });
+  assert.equal(afterInvalid.data.activity.entries.length, 3, '校验失败不新增记录');
 
-  const joinA = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
-    method: 'POST', token: tokenA, body: { name: '张三', optionIndex: 0, quantity: 3, note: '' },
+  // 重复校验：同活动 + 相同客户姓名（trim/忽略大小写/多余空格）+ 相同套餐 → 409。
+  const dupTrim = expectError(
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenB, body: { name: '  李四  ', optionIndex: 0 } }),
+    409, 'DUPLICATE_ENTRY',
+  );
+  assert.match(dupTrim.message, /该客户已选择该套餐，请勿重复提交；如需修改请编辑原记录/);
+  const entryB4Res = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
+    method: 'POST', token: tokenB, body: { name: 'Alice Smith', optionIndex: 1, quantity: 1 },
   });
-  assert.equal(joinA.status, 201, JSON.stringify(joinA.data));
-  assert.equal(joinA.data.entry.text, `2. 张三 ${PKG_58} 3份`);
-  assert.equal(joinA.data.activity.summary.totalPeople, 2);
-  assert.equal(joinA.data.activity.summary.totalQuantity, 5);
-  assert.deepEqual(joinA.data.activity.summary.optionCounts, [
-    { index: 0, label: PKG_58, people: 1, quantity: 3 },
-    { index: 1, label: PKG_A, people: 1, quantity: 2 },
-  ]);
-
-  const joinC = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
-    method: 'POST', token: tokenC, body: { name: '王五', optionIndex: 0, quantity: 2, note: '加班' },
-  });
-  assert.equal(joinC.status, 201);
-  assert.equal(joinC.data.entry.text, `3. 王五 ${PKG_58} 2份（加班）`);
-  assert.equal(joinC.data.activity.summary.totalPeople, 3);
-  assert.equal(joinC.data.activity.summary.totalQuantity, 7);
-  const updateC = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
-    method: 'POST', token: tokenC, body: { name: '王五', optionIndex: 1, quantity: 4, note: '' },
-  });
-  assert.equal(updateC.status, 200);
-  assert.equal(updateC.data.activity.summary.totalQuantity, 9);
-  const cancelC = await api(`/api/staff/jielong/activities/${activity1Id}/entries/mine`, { method: 'DELETE', token: tokenC });
-  assert.equal(cancelC.status, 200, JSON.stringify(cancelC.data));
-  assert.equal(cancelC.data.removed, true);
-  assert.equal(cancelC.data.activity.summary.totalPeople, 2);
-  assert.equal(cancelC.data.activity.summary.totalQuantity, 5);
-  assert.equal(cancelC.data.activity.entries.length, 2);
+  assert.equal(entryB4Res.status, 201);
+  const entryB4 = entryB4Res.data.entry;
+  assert.equal(entryB4.seq, 4);
   expectError(
-    await api(`/api/staff/jielong/activities/${activity1Id}/entries/mine`, { method: 'DELETE', token: tokenC }),
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenB, body: { name: '  alice   smith ', optionIndex: 1 } }),
+    409, 'DUPLICATE_ENTRY',
+  );
+  // 不同姓名同套餐允许。
+  const entryB5Res = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
+    method: 'POST', token: tokenB, body: { name: 'Bob', optionIndex: 1, quantity: 1 },
+  });
+  assert.equal(entryB5Res.status, 201, '不同姓名同套餐允许');
+  const entryB5 = entryB5Res.data.entry;
+  assert.equal(entryB5.seq, 5);
+  // 同姓名不同套餐允许。
+  const entryB6Res = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
+    method: 'POST', token: tokenB, body: { name: 'Alice Smith', optionIndex: 0, quantity: 1 },
+  });
+  assert.equal(entryB6Res.status, 201, '同姓名不同套餐允许');
+  const entryB6 = entryB6Res.data.entry;
+  assert.equal(entryB6.seq, 6);
+  assert.equal(entryB6Res.data.activity.entries.length, 6);
+  assert.equal(entryB6Res.data.activity.myEntries.length, 6, '同一员工 B 的 6 条录入都在 myEntries');
+
+  // 修改自己的记录（PUT）：排除自身不判重复；改为与别人重复时 409；份数 1000 允许。
+  const editOwn1 = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, {
+    method: 'PUT', token: tokenB, body: { name: '李四', optionIndex: 0, quantity: 5, note: '加辣' },
+  });
+  assert.equal(editOwn1.status, 200, JSON.stringify(editOwn1.data));
+  assert.equal(editOwn1.data.updated, true);
+  assert.equal(editOwn1.data.entry.id, entryB1.id, '修改不改变记录 ID');
+  assert.equal(editOwn1.data.entry.seq, 1);
+  assert.equal(editOwn1.data.entry.text, `1. 李四 ${PKG_58} 5份（加辣）`);
+  assert.equal(editOwn1.data.activity.summary.totalQuantity, 130);
+  const editSelfSameKey = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, {
+    method: 'PUT', token: tokenB, body: { name: '李四', optionIndex: 0, quantity: 6, note: '' },
+  });
+  assert.equal(editSelfSameKey.status, 200, '编辑时排除自身，相同姓名+套餐可保存');
+  assert.equal(editSelfSameKey.data.entry.text, `1. 李四 ${PKG_58} 6份`);
+  const editToDuplicate = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, {
+    method: 'PUT', token: tokenB, body: { name: '  bob ', optionIndex: 1 },
+  });
+  expectError(editToDuplicate, 409, 'DUPLICATE_ENTRY');
+  assert.match(editToDuplicate.data.error.message, /该客户已选择该套餐/);
+  // PATCH 同样可用：Alice 编辑自身（名称大小写/空格规范化后不判重复自身）。
+  const patchOwn = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB4.id}`, {
+    method: 'PATCH', token: tokenB, body: { name: '  alice   smith ', optionIndex: 1, quantity: 3 },
+  });
+  assert.equal(patchOwn.status, 200, '编辑自身排除重复且规范化空白');
+  assert.equal(patchOwn.data.entry.name, 'alice smith');
+  assert.equal(patchOwn.data.entry.quantity, 3);
+  assert.equal(patchOwn.data.entry.text, `4. alice smith ${PKG_A} 3份`);
+  const patchBob = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB5.id}`, {
+    method: 'PATCH', token: tokenB, body: { name: 'Bob', optionIndex: 1, quantity: 1, note: '走PATCH' },
+  });
+  assert.equal(patchBob.status, 200);
+  assert.equal(patchBob.data.entry.text, `5. Bob ${PKG_A} 1份（走PATCH）`);
+
+  // 取消自己的记录：按 entryId 精确删除。
+  const cancelB6 = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB6.id}`, { method: 'DELETE', token: tokenB });
+  assert.equal(cancelB6.status, 200, JSON.stringify(cancelB6.data));
+  assert.equal(cancelB6.data.removed, true);
+  assert.equal(cancelB6.data.entryId, entryB6.id);
+  assert.equal(cancelB6.data.activity.entries.length, 5);
+  assert.equal(cancelB6.data.activity.myEntries.length, 5);
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB6.id}`, { method: 'DELETE', token: tokenB }),
+    404, 'ENTRY_NOT_FOUND',
+  );
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries/mine`, { method: 'DELETE', token: tokenB }),
     404, 'ENTRY_NOT_FOUND',
   );
 
+  // 员工 A 新增记录；不能修改/取消别人的记录（403）；自己的记录份数可改为 1000。
+  const entryA1Res = await api(`/api/staff/jielong/activities/${activity1Id}/entries`, {
+    method: 'POST', token: tokenA, body: { name: '张三', optionIndex: 0, quantity: 3, note: '客户A' },
+  });
+  assert.equal(entryA1Res.status, 201, JSON.stringify(entryA1Res.data));
+  const entryA1 = entryA1Res.data.entry;
+  assert.equal(entryA1.seq, 6);
+  assert.equal(entryA1.text, `6. 张三 ${PKG_58} 3份（客户A）`);
+  assert.equal(entryA1Res.data.activity.summary.totalPeople, 6);
+  assert.equal(entryA1Res.data.activity.summary.totalQuantity, 135);
+  const editOthersPut = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryA1.id}`, {
+    method: 'PUT', token: tokenB, body: { name: '越权', optionIndex: 0, quantity: 1 },
+  });
+  expectError(editOthersPut, 403, 'ENTRY_FORBIDDEN');
+  const cancelOthers = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryA1.id}`, { method: 'DELETE', token: tokenB });
+  expectError(cancelOthers, 403, 'ENTRY_FORBIDDEN');
+  const entryA1Still = server.db.one('SELECT * FROM jielong_entries WHERE id = :id', { id: entryA1.id });
+  assert.equal(entryA1Still.name, '张三', '他人修改被拒后记录不变');
+  assert.equal(entryA1Still.quantity, 3);
+  const editA1 = await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryA1.id}`, {
+    method: 'PUT', token: tokenA, body: { name: '张三', optionIndex: 0, quantity: 1000, note: '大单' },
+  });
+  assert.equal(editA1.status, 200, JSON.stringify(editA1.data));
+  assert.equal(editA1.data.entry.quantity, 1000, '份数 1000 允许');
+  assert.equal(editA1.data.entry.text, `6. 张三 ${PKG_58} 1000份（大单）`);
+  assert.equal(editA1.data.activity.summary.totalPeople, 6);
+  assert.equal(editA1.data.activity.summary.totalQuantity, 1132);
+  assert.deepEqual(editA1.data.activity.summary.optionCounts, [
+    { index: 0, label: PKG_58, people: 3, quantity: 1126 },
+    { index: 1, label: PKG_A, people: 3, quantity: 6 },
+  ]);
+
+  const expectedLines = [
+    `1. 李四 ${PKG_58} 6份`,
+    `2. 王五 ${PKG_A} 2份（不要辣）`,
+    `3. 大份客户 ${PKG_58} 120份`,
+    `4. alice smith ${PKG_A} 3份`,
+    `5. Bob ${PKG_A} 1份（走PATCH）`,
+    `6. 张三 ${PKG_58} 1000份（大单）`,
+  ];
   const detailAsA = await api(`/api/staff/jielong/activities/${activity1Id}`, { token: tokenA });
   assert.equal(detailAsA.status, 200);
   const entriesForA = detailAsA.data.activity.entries;
-  assert.equal(entriesForA.length, 2);
-  assert.equal(entriesForA[0].mine, false);
-  assert.equal(entriesForA[0].text, `1. 李四 ${PKG_A} 2份（不要辣）`);
-  assert.equal(entriesForA[1].mine, true);
-  assert.equal(entriesForA[1].text, `2. 张三 ${PKG_58} 3份`);
-  assert.ok(entriesForA.every((entry) => entry.userId === undefined && entry.user_id === undefined), '名单不暴露用户 ID');
+  assert.equal(entriesForA.length, 6);
+  assert.deepEqual(entriesForA.map((entry) => entry.text), expectedLines);
+  assert.deepEqual(entriesForA.map((entry) => entry.seq), [1, 2, 3, 4, 5, 6]);
+  assert.ok(entriesForA.every((entry) => entry.mine === (entry.id === entryA1.id)));
+  assert.equal(detailAsA.data.activity.myEntries.length, 1);
+  assert.equal(detailAsA.data.activity.myEntries[0].id, entryA1.id);
+  assert.ok(entriesForA.every((entry) => entry.id && entry.userId === undefined && entry.user_id === undefined), '名单带 id/seq/text 且不暴露用户 ID');
+  assert.equal(detailAsA.data.activity.shareText, expectedLines.join('\n'));
+
+  const detailAsB = await api(`/api/staff/jielong/activities/${activity1Id}`, { token: tokenB });
+  assert.equal(detailAsB.data.activity.myEntries.length, 5, 'B 的 5 条录入都在 myEntries');
+  assert.ok(detailAsB.data.activity.myEntries.every((entry) => entry.mine === true));
+  assert.equal(detailAsB.data.activity.myEntries.some((entry) => entry.id === entryA1.id), false);
+
+  // shareText：每行严格以「序号. 」开头且序号 1..N 递增，不混入标题/汇总行。
+  const shareLines = detailAsB.data.activity.shareText.split('\n');
+  assert.equal(shareLines.length, 6);
+  assert.ok(shareLines.every((line) => /^\d+\. /.test(line)), 'shareText 每行都以「数字. 」开头');
+  assert.deepEqual(shareLines.map((line) => Number(line.match(/^(\d+)\. /)[1])), [1, 2, 3, 4, 5, 6], '序号从 1 递增');
+  assert.ok(shareLines.every((line) => !line.includes('今日员工餐') && !line.includes('共')), 'shareText 不混入标题或汇总行');
+  assert.equal(detailAsB.data.activity.shareText, expectedLines.join('\n'));
 
   const listAsB = await api('/api/staff/jielong/activities?status=active', { token: tokenB });
   assert.equal(listAsB.status, 200);
   assert.equal(listAsB.data.scope, 'active');
   assert.equal(listAsB.data.activities.length, 1);
   assert.equal(listAsB.data.activities[0].id, activity1Id);
-  assert.equal(listAsB.data.activities[0].summary.totalPeople, 2);
+  assert.equal(listAsB.data.activities[0].summary.totalPeople, 6);
+  assert.equal(listAsB.data.activities[0].summary.totalQuantity, 1132);
   assert.equal(listAsB.data.counts.active, 1);
   assert.equal(listAsB.data.counts.ended, 0);
-  assert.ok(listAsB.data.activities[0].myEntry);
-  assert.equal(listAsB.data.activities[0].myEntry.text, `1. 李四 ${PKG_A} 2份（不要辣）`);
+  assert.equal(listAsB.data.activities[0].myEntries.length, 5);
+  assert.equal(listAsB.data.activities[0].myEntries[0].text, expectedLines[0]);
+  assert.equal(listAsB.data.activities[0].entries, undefined, '列表不返回全部名单');
 
   /* ---------- 6. mini-program pages: me entry / verify / list / create / detail ---------- */
   // 「我的」页仅登录用户展示员工接龙入口。
@@ -585,7 +728,8 @@ try {
   assert.equal(listPage.data.scopes[0].recommended, true);
   assert.equal(listPage.data.activities.length, 1);
   assert.equal(listPage.data.activities[0].id, activity1Id);
-  assert.match(listPage.data.activities[0].summaryText, /共2人 · 共5份/);
+  assert.match(listPage.data.activities[0].summaryText, /共6人 · 共1132份/);
+  assert.equal(listPage.data.activities[0].myEntryCount, 5, '列表展示我的录入条数');
   await listPage.pickScope(ev({ index: 1 }));
   assert.equal(listPage.data.activeScope, 'ended');
   assert.equal(listPage.data.activities.length, 0);
@@ -680,25 +824,29 @@ try {
   const restoreCheck = await api('/api/staff/jielong/packages', { token: tokenA });
   assert.deepEqual(restoreCheck.data.packages.map((item) => item.name), PACKAGE_NAMES);
 
-  // 详情页：未参与员工默认带出员工姓名、默认选推荐选项、份数默认 1；参与/修改/取消。
+  // 详情页：默认新增客户订单（姓名留空、套餐默认推荐项、份数默认 1）；支持多条录入、修改、取消、重复提示、复制文字。
   resetPageSession('mock:staff-smoke-c');
   const detailPage = page('staff-detail');
   await detailPage.onLoad({ id: activity1Id });
   assert.equal(detailPage.data.loading, false);
   assert.equal(detailPage.data.error, '');
   assert.equal(detailPage.data.activity.title, '今日员工餐');
-  assert.equal(detailPage.data.hasEntry, false);
-  assert.equal(detailPage.data.form.name, '王五', '默认带出员工姓名');
+  assert.equal(detailPage.data.form.name, '', '客户姓名默认留空');
   assert.equal(detailPage.data.form.optionIndex, 0, '默认选推荐选项');
   assert.equal(detailPage.data.form.quantity, 1);
   assert.equal(detailPage.data.form.note, '');
+  assert.equal(detailPage.data.editingEntryId, '');
   assert.equal(detailPage.data.options[0].recommended, true);
   assert.equal(detailPage.data.options[0].selected, true);
   assert.equal(detailPage.data.canJoin, true);
   assert.equal(detailPage.data.canClose, false);
-  assert.equal(detailPage.data.entries.length, 2);
-  assert.equal(detailPage.data.entries[0].text, `1. 李四 ${PKG_A} 2份（不要辣）`);
+  assert.equal(detailPage.data.entries.length, 6);
+  assert.equal(detailPage.data.myEntries.length, 0);
+  assert.equal(detailPage.data.entries[0].text, expectedLines[0]);
+  assert.equal(detailPage.data.shareText, expectedLines.join('\n'));
 
+  // 新增客户订单 1：赵六，改选套餐、份数 2、备注。
+  detailPage.onNameInput(ev({ value: '赵六' }));
   detailPage.pickOption(ev({ index: 1 }));
   assert.equal(detailPage.data.form.optionIndex, 1);
   assert.equal(detailPage.data.options[1].selected, true);
@@ -706,38 +854,102 @@ try {
   assert.equal(detailPage.data.form.quantity, 2);
   detailPage.onNoteInput(ev({ value: '加急' }));
   await detailPage.submitEntry();
-  assert.equal(detailPage.data.hasEntry, true);
-  assert.equal(detailPage.data.myEntry.optionLabel, PKG_A);
-  assert.equal(detailPage.data.myEntry.quantity, 2);
-  assert.equal(detailPage.data.myEntry.note, '加急');
-  assert.equal(detailPage.data.entries.length, 3);
-  assert.equal(detailPage.data.entries[2].text, `3. 王五 ${PKG_A} 2份（加急）`);
-  assert.equal(detailPage.data.summary.totalPeople, 3);
-  assert.equal(detailPage.data.summary.totalQuantity, 7);
-  assert.equal(detailPage.data.form.name, '王五');
+  assert.equal(detailPage.data.entries.length, 7);
+  assert.equal(detailPage.data.myEntries.length, 1);
+  const zhaoEntry = detailPage.data.myEntries[0];
+  assert.ok(zhaoEntry.id);
+  assert.equal(zhaoEntry.text, `7. 赵六 ${PKG_A} 2份（加急）`);
+  assert.equal(detailPage.data.myEntries[0].mine, true);
+  assert.equal(detailPage.data.summary.totalPeople, 7);
+  assert.equal(detailPage.data.summary.totalQuantity, 1134);
+  assert.equal(detailPage.data.form.name, '', '提交后重置为新增表单');
+  assert.equal(detailPage.data.form.optionIndex, 0);
+  assert.equal(detailPage.data.form.quantity, 1);
+  assert.equal(detailPage.data.editingEntryId, '');
+  assert.ok(toastTitles().includes('订单已提交'));
 
+  // 同一员工 C 再新增第二条客户订单（默认推荐项 + 份数 1）。
+  detailPage.onNameInput(ev({ value: '钱七' }));
+  await detailPage.submitEntry();
+  assert.equal(detailPage.data.entries.length, 8);
+  assert.equal(detailPage.data.myEntries.length, 2, '同一员工可录入多条客户订单');
+  const qianEntry = detailPage.data.myEntries.find((entry) => entry.name === '钱七');
+  assert.ok(qianEntry);
+  assert.equal(qianEntry.text, `8. 钱七 ${PKG_58} 1份`);
+  assert.equal(qianEntry.optionIndex, 0);
+  assert.equal(detailPage.data.summary.totalPeople, 8);
+  assert.equal(detailPage.data.summary.totalQuantity, 1135);
+
+  // 重复提交（同客户姓名 + 同套餐）前端展示服务端 409 错误提示。
+  detailPage.onNameInput(ev({ value: '赵六' }));
+  detailPage.pickOption(ev({ index: 1 }));
+  detailPage.onQuantityInput(ev({ value: '1' }));
+  await detailPage.submitEntry();
+  assert.match(detailPage.data.actionError, /该客户已选择该套餐，请勿重复提交；如需修改请编辑原记录/);
+  assert.ok(toastTitles().some((title) => title.includes('该客户已选择该套餐')));
+  assert.equal(detailPage.data.entries.length, 8, '重复提交不新增记录');
+  assert.equal(detailPage.data.myEntries.length, 2);
+  assert.equal(detailPage.data.form.name, '赵六', '重复失败保留当前表单便于修改');
+
+  // 客户姓名必填校验（不提交）。
   detailPage.onNameInput(ev({ value: '' }));
   await detailPage.submitEntry();
-  assert.equal(detailPage.data.actionError, '请填写姓名');
-  assert.equal(detailPage.data.myEntry.quantity, 2, '前端校验失败不提交');
-  detailPage.onNameInput(ev({ value: '王五' }));
-  detailPage.pickOption(ev({ index: 0 }));
-  detailPage.onQuantityInput(ev({ value: '5' }));
-  detailPage.onNoteInput(ev({ value: '' }));
-  await detailPage.submitEntry();
-  assert.equal(detailPage.data.hasEntry, true);
-  assert.equal(detailPage.data.myEntry.optionLabel, PKG_58);
-  assert.equal(detailPage.data.myEntry.quantity, 5);
-  assert.equal(detailPage.data.myEntry.note, '');
-  assert.equal(detailPage.data.entries.length, 3, '修改后仍只有一条记录');
-  assert.equal(detailPage.data.summary.totalQuantity, 10);
-  assert.ok(toastTitles().includes('已修改接龙'));
+  assert.equal(detailPage.data.actionError, '请填写客户姓名');
+  assert.equal(detailPage.data.entries.length, 8);
 
-  await detailPage.cancelEntry();
-  assert.equal(detailPage.data.hasEntry, false);
-  assert.equal(detailPage.data.entries.length, 2);
-  assert.equal(detailPage.data.summary.totalQuantity, 5);
-  assert.ok(toastTitles().includes('已取消接龙'));
+  // 「我的录入」逐条修改：载入表单，份数可改 1000（不再限制 99），保存走 PUT。
+  detailPage.editEntry(ev({ id: qianEntry.id }));
+  assert.equal(detailPage.data.editingEntryId, qianEntry.id);
+  assert.equal(detailPage.data.form.name, '钱七');
+  assert.equal(detailPage.data.form.optionIndex, 0);
+  assert.equal(detailPage.data.form.quantity, 1);
+  assert.equal(detailPage.data.form.note, '');
+  detailPage.onQuantityInput(ev({ value: '1000' }));
+  assert.equal(detailPage.data.form.quantity, 1000, '份数输入不再限制 99');
+  detailPage.pickOption(ev({ index: 1 }));
+  detailPage.onNoteInput(ev({ value: '改单' }));
+  await detailPage.submitEntry();
+  assert.equal(detailPage.data.entries.length, 8, '修改不新增记录');
+  assert.equal(detailPage.data.myEntries.length, 2);
+  const qianEdited = detailPage.data.myEntries.find((entry) => entry.id === qianEntry.id);
+  assert.equal(qianEdited.text, `8. 钱七 ${PKG_A} 1000份（改单）`);
+  assert.equal(qianEdited.optionLabel, PKG_A);
+  assert.equal(qianEdited.quantity, 1000);
+  assert.equal(qianEdited.note, '改单');
+  assert.equal(detailPage.data.editingEntryId, '');
+  assert.equal(detailPage.data.form.name, '');
+  assert.equal(detailPage.data.summary.totalPeople, 8);
+  assert.equal(detailPage.data.summary.totalQuantity, 2134);
+  assert.deepEqual(detailPage.data.summary.optionCounts, [
+    { index: 0, label: PKG_58, people: 3, quantity: 1126 },
+    { index: 1, label: PKG_A, people: 5, quantity: 1008 },
+  ]);
+  assert.ok(toastTitles().includes('已保存修改'));
+
+  // 逐条取消自己的记录（DELETE /entries/:entryId）。
+  await detailPage.cancelEntry(ev({ id: zhaoEntry.id }));
+  assert.equal(detailPage.data.entries.length, 7);
+  assert.equal(detailPage.data.myEntries.length, 1);
+  assert.equal(detailPage.data.myEntries[0].id, qianEntry.id);
+  assert.equal(detailPage.data.summary.totalPeople, 7);
+  assert.equal(detailPage.data.summary.totalQuantity, 2132);
+  assert.ok(toastTitles().includes('已取消该订单'));
+
+  // 复制接龙文字：整场纯文字，每行严格以「1. 」序号开头且递增，提示已复制。
+  assert.equal(detailPage.data.shareText, detailPage.data.entries.map((entry) => entry.text).join('\n'));
+  const clipboardBefore = clipboardCalls.length;
+  detailPage.copyShareText();
+  assert.equal(clipboardCalls.length, clipboardBefore + 1, '调用 wx.setClipboardData');
+  const copied = clipboardCalls.at(-1);
+  assert.equal(copied, detailPage.data.shareText);
+  const copiedLines = copied.split('\n');
+  assert.equal(copiedLines.length, 7);
+  assert.ok(copiedLines.every((line) => /^\d+\. /.test(line)), '复制文本每行都以「数字. 」开头');
+  assert.deepEqual(copiedLines.map((line) => Number(line.match(/^(\d+)\. /)[1])), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(copiedLines[0], `1. 李四 ${PKG_58} 6份`);
+  assert.equal(copiedLines[6], `7. 钱七 ${PKG_A} 1000份（改单）`);
+  assert.ok(copiedLines.every((line) => !line.includes('今日员工餐') && !line.includes('共')), '复制文本不混入标题/汇总');
+  assert.ok(toastTitles().includes('已复制，可直接粘贴到微信发送'));
 
   // 未登录时进入列表页展示登录引导。
   storage.ruyiLoggedOut = 1;
@@ -769,19 +981,26 @@ try {
   assert.equal(closedAgain.data.activity.closedAt, closedAt, '重复关闭幂等');
 
   expectError(
-    await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenB, body: { name: '李四' } }),
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenB, body: { name: '新客户' } }),
     409, 'JIELONG_CLOSED',
   );
   expectError(
-    await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenA, body: { name: '张三', quantity: 1 } }),
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries`, { method: 'POST', token: tokenA, body: { name: '新客户2', quantity: 1 } }),
     409, 'JIELONG_CLOSED',
   );
   expectError(
-    await api(`/api/staff/jielong/activities/${activity1Id}/entries/mine`, { method: 'DELETE', token: tokenB }),
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, {
+      method: 'PUT', token: tokenB, body: { name: '李四', optionIndex: 0, quantity: 9 },
+    }),
+    409, 'JIELONG_CLOSED',
+  );
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, { method: 'DELETE', token: tokenB }),
     409, 'JIELONG_CLOSED',
   );
   const detailAfterClose = await api(`/api/staff/jielong/activities/${activity1Id}`, { token: tokenB });
-  assert.equal(detailAfterClose.data.activity.entries.length, 2, '关闭后名单保持不变');
+  assert.equal(detailAfterClose.data.activity.entries.length, 7, '关闭后名单保持不变');
+  assert.equal(detailAfterClose.data.activity.shareText.split('\n').length, 7);
 
   const listAfterClose = await api('/api/staff/jielong/activities?status=active', { token: tokenB });
   assert.equal(listAfterClose.data.activities.length, 1);
@@ -793,7 +1012,7 @@ try {
   assert.equal(listEnded.data.activities[0].id, activity1Id);
   assert.equal(listEnded.data.counts.ended, 1);
 
-  // 详情页在关闭后禁用表单并给出提示。
+  // 详情页在关闭后禁用新增/修改/取消并给出提示；复制接龙文字仍可用。
   resetPageSession('mock:staff-smoke-b');
   const closedDetailPage = page('staff-detail');
   await closedDetailPage.onLoad({ id: activity1Id });
@@ -802,16 +1021,41 @@ try {
   assert.equal(closedDetailPage.data.statusText, '已关闭');
   await closedDetailPage.submitEntry();
   assert.equal(closedDetailPage.data.actionError, '接龙已关闭，无法操作');
+  closedDetailPage.editEntry(ev({ id: entryB1.id }));
+  assert.equal(closedDetailPage.data.actionError, '接龙已关闭，无法修改');
+  assert.equal(closedDetailPage.data.editingEntryId, '', '关闭后不可进入修改态');
+  await closedDetailPage.cancelEntry(ev({ id: entryB1.id }));
+  assert.equal(closedDetailPage.data.actionError, '接龙已关闭，无法取消');
   closedDetailPage.stepQuantity(ev({ delta: 1 }));
   assert.ok(toastTitles().includes('接龙已关闭'));
+  const closedClipBefore = clipboardCalls.length;
+  closedDetailPage.copyShareText();
+  assert.equal(clipboardCalls.length, closedClipBefore + 1, '关闭后仍可复制接龙文字转发');
+  assert.equal(clipboardCalls.at(-1), closedDetailPage.data.shareText);
+  assert.equal(clipboardCalls.at(-1).split('\n').length, 7);
 
-  /* ---------- 8. expired deadline: no join / update / cancel, no data leak ---------- */
+  /* ---------- 8. expired deadline: no join / update / cancel, no data leak; empty copy handling ---------- */
+  // 空活动（activity2 尚无记录）详情页：复制按钮/处理提示暂无接龙记录，不写剪贴板。
+  resetPageSession('mock:staff-smoke-b');
+  const emptyDetailPage = page('staff-detail');
+  await emptyDetailPage.onLoad({ id: activity2Id });
+  assert.equal(emptyDetailPage.data.entries.length, 0);
+  assert.equal(emptyDetailPage.data.myEntries.length, 0);
+  assert.equal(emptyDetailPage.data.shareText, '');
+  const clipBeforeEmpty = clipboardCalls.length;
+  emptyDetailPage.copyShareText();
+  assert.equal(clipboardCalls.length, clipBeforeEmpty, '无记录时不调用 setClipboardData');
+  assert.ok(toastTitles().includes('暂无接龙记录'));
+
   const joinBOnActivity2 = await api(`/api/staff/jielong/activities/${activity2Id}/entries`, {
     method: 'POST', token: tokenB, body: { name: '李四' },
   });
   assert.equal(joinBOnActivity2.status, 201, JSON.stringify(joinBOnActivity2.data));
-  assert.equal(joinBOnActivity2.data.entry.optionIndex, 1, '默认选中推荐选项（第二个）');
-  assert.equal(joinBOnActivity2.data.entry.optionLabel, PKG_58);
+  const activity2Entry = joinBOnActivity2.data.entry;
+  assert.equal(activity2Entry.optionIndex, 1, '默认选中推荐选项（第二个）');
+  assert.equal(activity2Entry.optionLabel, PKG_58);
+  assert.equal(activity2Entry.text, `1. 李四 ${PKG_58} 1份`);
+  assert.equal(joinBOnActivity2.data.activity.shareText, `1. 李四 ${PKG_58} 1份`);
   const pastDeadline = new Date(Date.now() - 60 * 1000).toISOString();
   server.db.run('UPDATE jielong_activities SET deadline = :deadline WHERE id = :id', { deadline: pastDeadline, id: activity2Id });
 
@@ -821,22 +1065,30 @@ try {
   assert.equal(expiredDetail.data.activity.statusText, '已截止');
   assert.equal(expiredDetail.data.activity.endedByDeadline, true);
   assert.equal(expiredDetail.data.activity.canJoin, false);
+  assert.equal(expiredDetail.data.activity.entries.length, 1);
+  assert.equal(expiredDetail.data.activity.shareText, `1. 李四 ${PKG_58} 1份`);
   expectError(
-    await api(`/api/staff/jielong/activities/${activity2Id}/entries`, { method: 'POST', token: tokenB, body: { name: '李四', quantity: 9 } }),
-    409, 'JIELONG_ENDED',
-  );
-  expectError(
-    await api(`/api/staff/jielong/activities/${activity2Id}/entries/mine`, { method: 'DELETE', token: tokenB }),
+    await api(`/api/staff/jielong/activities/${activity2Id}/entries`, { method: 'POST', token: tokenB, body: { name: '王五', quantity: 9 } }),
     409, 'JIELONG_ENDED',
   );
   expectError(
     await api(`/api/staff/jielong/activities/${activity2Id}/entries`, { method: 'POST', token: tokenA, body: { name: '张三' } }),
     409, 'JIELONG_ENDED',
   );
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity2Id}/entries/${activity2Entry.id}`, {
+      method: 'PUT', token: tokenB, body: { name: '李四', optionIndex: 1, quantity: 99 },
+    }),
+    409, 'JIELONG_ENDED',
+  );
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity2Id}/entries/${activity2Entry.id}`, { method: 'DELETE', token: tokenB }),
+    409, 'JIELONG_ENDED',
+  );
   assert.equal(
     server.db.one('SELECT COUNT(*) AS n FROM jielong_entries WHERE activity_id = :id', { id: activity2Id }).n,
     1,
-    '截止后禁止新增/取消',
+    '截止后禁止新增/修改/取消',
   );
   const endedList = await api('/api/staff/jielong/activities?status=ended', { token: tokenB });
   assert.equal(endedList.data.activities.length, 2);
@@ -849,6 +1101,16 @@ try {
   assert.equal(expiredDetailPage.data.statusText, '已截止');
   await expiredDetailPage.submitEntry();
   assert.equal(expiredDetailPage.data.actionError, '接龙已截止，无法操作');
+  expiredDetailPage.editEntry(ev({ id: activity2Entry.id }));
+  assert.equal(expiredDetailPage.data.actionError, '接龙已截止，无法修改');
+  await expiredDetailPage.cancelEntry(ev({ id: activity2Entry.id }));
+  assert.equal(expiredDetailPage.data.actionError, '接龙已截止，无法取消');
+  expiredDetailPage.stepQuantity(ev({ delta: 1 }));
+  assert.ok(toastTitles().includes('接龙已截止'));
+  const expiredClipBefore = clipboardCalls.length;
+  expiredDetailPage.copyShareText();
+  assert.equal(clipboardCalls.length, expiredClipBefore + 1, '截止后仍可复制接龙文字');
+  assert.equal(clipboardCalls.at(-1), `1. 李四 ${PKG_58} 1份`);
 
   /* ---------- 9. disabled staff + non-staff page prompts ---------- */
   server.db.run('UPDATE staff_members SET enabled = 0 WHERE user_id = :id', { id: 'mock_staff-smoke-d' });
@@ -859,6 +1121,14 @@ try {
   const disabledError = expectError(await api('/api/staff/jielong/activities', { token: tokenD }), 403, 'STAFF_DISABLED');
   assert.equal(disabledError.message, '员工账号已停用，请联系管理员');
   expectError(await api('/api/staff/jielong/packages', { token: tokenD }), 403, 'STAFF_DISABLED');
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, { method: 'PUT', token: tokenD, body: { name: 'x' } }),
+    403, 'STAFF_DISABLED',
+  );
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, { method: 'DELETE', token: tokenD }),
+    403, 'STAFF_DISABLED',
+  );
   expectError(
     await api('/api/staff/verify', { method: 'POST', token: tokenD, body: { code: DEFAULT_STAFF_ACCESS_CODE } }),
     403, 'STAFF_DISABLED',
@@ -871,7 +1141,7 @@ try {
   assert.equal(disabledDetailPage.data.activity, null);
   assert.equal(disabledDetailPage.data.needVerify, true);
 
-  resetPageSession('mock:staff-smoke-e');
+  resetPageSession('mock:staff-smoke-f');
   const freshUser = await loginApi('mock:staff-smoke-f');
   resetPageSession('mock:staff-smoke-f');
   const nonStaffDetailPage = page('staff-detail');
@@ -882,6 +1152,14 @@ try {
   const freshList = expectError(await api('/api/staff/jielong/activities?status=all', { token: freshUser }), 403, 'STAFF_ONLY');
   assert.equal(freshList.message, '仅员工可使用');
   expectError(await api('/api/staff/jielong/packages', { token: freshUser }), 403, 'STAFF_ONLY');
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, { method: 'PUT', token: freshUser, body: { name: 'x' } }),
+    403, 'STAFF_ONLY',
+  );
+  expectError(
+    await api(`/api/staff/jielong/activities/${activity1Id}/entries/${entryB1.id}`, { method: 'DELETE', token: freshUser }),
+    403, 'STAFF_ONLY',
+  );
 
   console.log('Staff jielong smoke test passed');
 } finally {

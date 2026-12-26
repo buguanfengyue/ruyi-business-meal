@@ -251,6 +251,29 @@ const MIGRATIONS = [
   );
   CREATE INDEX jielong_entries_activity ON jielong_entries(activity_id, created_at);
   `,
+  // Jielong records customer orders: allow multiple entries per staff per
+  // activity (drop UNIQUE(activity_id, user_id)) and remove the 1-99 quantity
+  // cap (keep quantity as a positive integer).
+  `
+  CREATE TABLE jielong_entries_v2 (
+    id TEXT PRIMARY KEY,
+    activity_id TEXT NOT NULL REFERENCES jielong_activities(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    option_index INTEGER NOT NULL,
+    option_label TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity >= 1),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  INSERT INTO jielong_entries_v2 (id, activity_id, user_id, name, option_index, option_label, quantity, note, created_at, updated_at)
+    SELECT id, activity_id, user_id, name, option_index, option_label, quantity, note, created_at, updated_at FROM jielong_entries;
+  DROP TABLE jielong_entries;
+  ALTER TABLE jielong_entries_v2 RENAME TO jielong_entries;
+  CREATE INDEX jielong_entries_activity ON jielong_entries(activity_id, created_at);
+  CREATE INDEX jielong_entries_user ON jielong_entries(activity_id, user_id);
+  `,
 ];
 
 // node:sqlite rejects unknown names, undefined and booleans. Bind exactly the

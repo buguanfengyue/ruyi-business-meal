@@ -62,7 +62,7 @@
     <view class="format-box">
       <view class="format-title">固定格式说明</view>
       <view class="format-text">{{fixedFormatText}}</view>
-      <view class="label">参与时只能填写：姓名、套餐选项、份数（1-99）、备注（选填），不允许自由文本乱填。</view>
+      <view class="label">参与时只能填写：客户姓名、套餐选项、份数（正整数）、备注（选填），不允许自由文本乱填。</view>
     </view>
     <button class="btn-red submit-btn" loading="{{submitting}}" bindtap="submit">创建接龙</button>
   </view>

@@ -21,8 +21,6 @@ export const JIELONG_LIMITS = {
   optionMax: 20,
   nameMax: 20,
   noteMax: 60,
-  quantityMin: 1,
-  quantityMax: 99,
   staffNameMax: 20,
 };
 
@@ -137,8 +135,8 @@ function parseEntryOptionIndex(value, count, recommendedIndex) {
 function parseQuantity(value) {
   if (value === undefined || value === null || value === '') return 1;
   const quantity = Number(value);
-  if (!Number.isInteger(quantity) || quantity < JIELONG_LIMITS.quantityMin || quantity > JIELONG_LIMITS.quantityMax) {
-    throw httpError(400, 'INVALID_QUANTITY', `份数需为 ${JIELONG_LIMITS.quantityMin}-${JIELONG_LIMITS.quantityMax} 的整数`);
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    throw httpError(400, 'INVALID_QUANTITY', '份数需为正整数');
   }
   return quantity;
 }
@@ -163,6 +161,32 @@ function assertActivityOpen(row) {
 function activityOptions(row) {
   const options = parseJson(row.options_json, []);
   return Array.isArray(options) ? options.filter((item) => typeof item === 'string' && item) : [];
+}
+
+function recommendedIndexOf(row, options) {
+  return Number.isInteger(row.recommended_index) && row.recommended_index >= 0 && row.recommended_index < options.length
+    ? row.recommended_index
+    : 0;
+}
+
+/** Normalize customer names for duplicate detection: trim, collapse spaces, ignore case. */
+function normalizeCustomerName(value) {
+  return text(value).replace(/\s+/g, ' ').toLowerCase();
+}
+
+function parseEntryBody(row, body = {}) {
+  const options = activityOptions(row);
+  const rawName = text(body.name);
+  if (!rawName) throw httpError(400, 'INVALID_NAME', '请填写客户姓名');
+  if (rawName.length > JIELONG_LIMITS.nameMax) {
+    throw httpError(400, 'INVALID_NAME', `客户姓名不超过 ${JIELONG_LIMITS.nameMax} 个字符`);
+  }
+  if (/[\r\n]/.test(rawName)) throw httpError(400, 'INVALID_NAME', '客户姓名不能包含换行');
+  const name = rawName.replace(/\s+/g, ' ');
+  const optionIndex = parseEntryOptionIndex(body.optionIndex, options.length, recommendedIndexOf(row, options));
+  const quantity = parseQuantity(body.quantity);
+  const note = parseNote(body.note);
+  return { name, optionIndex, optionLabel: options[optionIndex], quantity, note };
 }
 
 function presentEntry(row, seq, mine) {
@@ -201,10 +225,8 @@ function presentActivity(row, entries, user, { withEntries = false } = {}) {
   const closed = Boolean(row.closed_at);
   const endedByDeadline = Number.isFinite(deadlineMs) && Date.now() >= deadlineMs;
   const active = !closed && !endedByDeadline;
-  const recommendedIndex = Number.isInteger(row.recommended_index) && row.recommended_index >= 0 && row.recommended_index < options.length
-    ? row.recommended_index
-    : 0;
-  const mineRow = entries.find((entry) => entry.user_id === user.id) || null;
+  const recommendedIndex = recommendedIndexOf(row, options);
+  const entryViews = entries.map((entry, index) => presentEntry(entry, index + 1, entry.user_id === user.id));
   const activity = {
     id: row.id,
     title: row.title,
@@ -224,13 +246,14 @@ function presentActivity(row, entries, user, { withEntries = false } = {}) {
     formatText: FIXED_FORMAT_TEXT,
     fields: JIELONG_FIELDS,
     summary: summarize(entries, options),
-    myEntry: mineRow ? presentEntry(mineRow, entries.indexOf(mineRow) + 1, true) : null,
+    entries: entryViews,
+    myEntries: entryViews.filter((entry) => entry.mine),
+    // Plain text for forwarding to WeChat: every line strictly starts with "1. ", "2. ", ...
+    shareText: entryViews.map((entry) => entry.text).join('\n'),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-  if (withEntries) {
-    activity.entries = entries.map((entry, index) => presentEntry(entry, index + 1, entry.user_id === user.id));
-  }
+  if (!withEntries) delete activity.entries;
   return activity;
 }
 
@@ -406,86 +429,109 @@ export function createStaffService({ db, config, services }) {
     };
   }
 
+  function findDuplicateEntry(activityId, name, optionIndex, excludeId = null) {
+    const normalized = normalizeCustomerName(name);
+    const rows = db.all('SELECT * FROM jielong_entries WHERE activity_id = :activityId', { activityId });
+    return rows.find((row) => (
+      row.id !== excludeId
+      && row.option_index === optionIndex
+      && normalizeCustomerName(row.name) === normalized
+    )) || null;
+  }
+
   function submitEntry(user, staff, activityId, body = {}) {
     const row = getActivityRow(activityId);
     assertActivityOpen(row);
-    const options = activityOptions(row);
-    const recommendedIndex = Number.isInteger(row.recommended_index) && row.recommended_index >= 0 && row.recommended_index < options.length
-      ? row.recommended_index
-      : 0;
-    const name = text(body.name);
-    if (!name) throw httpError(400, 'INVALID_NAME', '请填写姓名');
-    if (name.length > JIELONG_LIMITS.nameMax) {
-      throw httpError(400, 'INVALID_NAME', `姓名不超过 ${JIELONG_LIMITS.nameMax} 个字符`);
-    }
-    if (/[\r\n]/.test(name)) throw httpError(400, 'INVALID_NAME', '姓名不能包含换行');
-    const optionIndex = parseEntryOptionIndex(body.optionIndex, options.length, recommendedIndex);
-    const quantity = parseQuantity(body.quantity);
-    const note = parseNote(body.note);
-    const optionLabel = options[optionIndex];
-    const now = nowIso();
+    const fields = parseEntryBody(row, body);
 
     return db.tx(() => {
       // Re-check inside the transaction so a concurrent close/deadline cannot slip through.
       const fresh = getActivityRow(activityId);
       assertActivityOpen(fresh);
-      const existing = db.one(
-        'SELECT * FROM jielong_entries WHERE activity_id = :activityId AND user_id = :userId',
-        { activityId, userId: user.id },
-      );
-      let id;
-      let created;
-      if (existing) {
-        id = existing.id;
-        created = false;
-        db.run(`UPDATE jielong_entries SET name = :name, option_index = :optionIndex, option_label = :optionLabel,
-          quantity = :quantity, note = :note, updated_at = :now WHERE id = :id`, {
-          id, name, optionIndex, optionLabel, quantity, note, now,
-        });
-      } else {
-        id = shortId('je');
-        created = true;
-        try {
-          db.run(`INSERT INTO jielong_entries
-            (id, activity_id, user_id, name, option_index, option_label, quantity, note, created_at, updated_at)
-            VALUES (:id, :activityId, :userId, :name, :optionIndex, :optionLabel, :quantity, :note, :now, :now)`, {
-            id, activityId, userId: user.id, name, optionIndex, optionLabel, quantity, note, now,
-          });
-        } catch (error) {
-          if (/UNIQUE/i.test(String(error?.message || ''))) {
-            throw httpError(409, 'ENTRY_EXISTS', '你已参与过该接龙，请修改原记录');
-          }
-          throw error;
-        }
+      if (findDuplicateEntry(activityId, fields.name, fields.optionIndex)) {
+        throw httpError(409, 'DUPLICATE_ENTRY', '该客户已选择该套餐，请勿重复提交；如需修改请编辑原记录');
       }
-      services?.audit?.(`staff:${user.id}`, created ? 'jielong.entry.create' : 'jielong.entry.update', activityId, {
-        entryId: id, optionIndex, quantity,
+      const now = nowIso();
+      const id = shortId('je');
+      db.run(`INSERT INTO jielong_entries
+        (id, activity_id, user_id, name, option_index, option_label, quantity, note, created_at, updated_at)
+        VALUES (:id, :activityId, :userId, :name, :optionIndex, :optionLabel, :quantity, :note, :now, :now)`, {
+        id, activityId, userId: user.id, ...fields, now,
+      });
+      services?.audit?.(`staff:${user.id}`, 'jielong.entry.create', activityId, {
+        entryId: id, optionIndex: fields.optionIndex, quantity: fields.quantity,
       });
       const activity = presentActivity(fresh, listEntries(activityId), user, { withEntries: true });
       return {
-        created,
+        created: true,
         entry: activity.entries.find((item) => item.id === id) || null,
         activity,
       };
     });
   }
 
-  function cancelEntry(user, activityId) {
+  function updateEntry(user, activityId, entryId, body = {}) {
     const row = getActivityRow(activityId);
+    const existing = db.one(
+      'SELECT * FROM jielong_entries WHERE id = :entryId AND activity_id = :activityId',
+      { entryId, activityId },
+    );
+    if (!existing) throw httpError(404, 'ENTRY_NOT_FOUND', '记录不存在或已取消');
+    if (existing.user_id !== user.id) throw httpError(403, 'ENTRY_FORBIDDEN', '只能修改或取消自己的录入');
+    assertActivityOpen(row);
+    const fields = parseEntryBody(row, body);
+    return db.tx(() => {
+      const fresh = getActivityRow(activityId);
+      assertActivityOpen(fresh);
+      const current = db.one(
+        'SELECT * FROM jielong_entries WHERE id = :entryId AND activity_id = :activityId',
+        { entryId, activityId },
+      );
+      if (!current) throw httpError(404, 'ENTRY_NOT_FOUND', '记录不存在或已取消');
+      if (current.user_id !== user.id) throw httpError(403, 'ENTRY_FORBIDDEN', '只能修改或取消自己的录入');
+      if (findDuplicateEntry(activityId, fields.name, fields.optionIndex, entryId)) {
+        throw httpError(409, 'DUPLICATE_ENTRY', '该客户已选择该套餐，请修改原记录或选择其他套餐');
+      }
+      const now = nowIso();
+      db.run(`UPDATE jielong_entries SET name = :name, option_index = :optionIndex, option_label = :optionLabel,
+        quantity = :quantity, note = :note, updated_at = :now WHERE id = :id`, {
+        id: entryId, ...fields, now,
+      });
+      services?.audit?.(`staff:${user.id}`, 'jielong.entry.update', activityId, {
+        entryId, optionIndex: fields.optionIndex, quantity: fields.quantity,
+      });
+      const activity = presentActivity(fresh, listEntries(activityId), user, { withEntries: true });
+      return {
+        updated: true,
+        entry: activity.entries.find((item) => item.id === entryId) || null,
+        activity,
+      };
+    });
+  }
+
+  function cancelEntry(user, activityId, entryId) {
+    const row = getActivityRow(activityId);
+    const existing = db.one(
+      'SELECT * FROM jielong_entries WHERE id = :entryId AND activity_id = :activityId',
+      { entryId, activityId },
+    );
+    if (!existing) throw httpError(404, 'ENTRY_NOT_FOUND', '记录不存在或已取消');
+    if (existing.user_id !== user.id) throw httpError(403, 'ENTRY_FORBIDDEN', '只能修改或取消自己的录入');
     assertActivityOpen(row);
     return db.tx(() => {
       const fresh = getActivityRow(activityId);
       assertActivityOpen(fresh);
-      const existing = db.one(
-        'SELECT * FROM jielong_entries WHERE activity_id = :activityId AND user_id = :userId',
-        { activityId, userId: user.id },
+      const current = db.one(
+        'SELECT * FROM jielong_entries WHERE id = :entryId AND activity_id = :activityId',
+        { entryId, activityId },
       );
-      if (!existing) throw httpError(404, 'ENTRY_NOT_FOUND', '你还没有参与该接龙');
-      db.run('DELETE FROM jielong_entries WHERE id = :id', { id: existing.id });
-      services?.audit?.(`staff:${user.id}`, 'jielong.entry.cancel', activityId, { entryId: existing.id });
+      if (!current) throw httpError(404, 'ENTRY_NOT_FOUND', '记录不存在或已取消');
+      if (current.user_id !== user.id) throw httpError(403, 'ENTRY_FORBIDDEN', '只能修改或取消自己的录入');
+      db.run('DELETE FROM jielong_entries WHERE id = :id', { id: entryId });
+      services?.audit?.(`staff:${user.id}`, 'jielong.entry.cancel', activityId, { entryId });
       return {
         removed: true,
-        entryId: existing.id,
+        entryId,
         activity: presentActivity(fresh, listEntries(activityId), user, { withEntries: true }),
       };
     });
@@ -539,6 +585,7 @@ export function createStaffService({ db, config, services }) {
     createActivity,
     getActivity,
     submitEntry,
+    updateEntry,
     cancelEntry,
     closeActivity,
   };
@@ -591,13 +638,19 @@ export function registerStaffJielongRoutes(router, { db, config, services, auth,
 
   router.post('/api/staff/jielong/activities/:id/entries', async ({ req, params }) => {
     const { user, staff } = requireStaff(req);
-    const result = staffService.submitEntry(user, staff, params.id, await readJson(req));
-    return { status: result.created ? 201 : 200, ...result };
+    return { status: 201, ...staffService.submitEntry(user, staff, params.id, await readJson(req)) };
   });
 
-  router.del('/api/staff/jielong/activities/:id/entries/mine', ({ req, params }) => {
+  const updateEntryHandler = async ({ req, params }) => {
     const { user } = requireStaff(req);
-    return staffService.cancelEntry(user, params.id);
+    return staffService.updateEntry(user, params.id, params.entryId, await readJson(req));
+  };
+  router.put('/api/staff/jielong/activities/:id/entries/:entryId', updateEntryHandler);
+  router.add('PATCH', '/api/staff/jielong/activities/:id/entries/:entryId', updateEntryHandler);
+
+  router.del('/api/staff/jielong/activities/:id/entries/:entryId', ({ req, params }) => {
+    const { user } = requireStaff(req);
+    return staffService.cancelEntry(user, params.id, params.entryId);
   });
 
   router.post('/api/staff/jielong/activities/:id/close', ({ req, params }) => {
