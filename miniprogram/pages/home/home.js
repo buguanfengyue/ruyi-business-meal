@@ -1,4 +1,4 @@
-const { maskPhone } = require('../../utils/format');
+const { maskPhone, displayNickname } = require('../../utils/format');
 const { getBootstrap } = require('../../utils/bootstrap');
 const { inviteShareMessage, storeShareMessage } = require('../../utils/share');
 
@@ -9,7 +9,7 @@ Page({
     user: getApp().globalData.user || null,
     store: null,
     accountName: '未登录',
-    phoneText: '点击微信快速登录',
+    phoneText: '点击快速登录',
     avatarUrl: wx.getStorageSync('ruyiAvatar') || '',
   },
 
@@ -37,9 +37,9 @@ Page({
         user,
         store: data.store,
         avatarUrl: wx.getStorageSync('ruyiAvatar') || '',
-        accountName: user ? (user.nickname || '微信用户') : '未登录',
+        accountName: user ? displayNickname(user.nickname) : '未登录',
         phoneText: loggedOut
-          ? '点击微信快速登录'
+          ? '点击快速登录'
           : (user && user.phone ? maskPhone(user.phone) : '已登录 · 可完善手机号'),
       });
     } catch (error) {

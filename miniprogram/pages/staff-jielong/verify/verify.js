@@ -1,10 +1,10 @@
 const { request, ensureLogin } = require('../../../utils/request');
-const { toast } = require('../../../utils/format');
+const { toast, isDefaultNickname } = require('../../../utils/format');
 const { describeStaffError, isLoggedOutError } = require('../../../utils/staff-jielong');
 
 /**
  * 员工口令验证页（员工接龙入口）。
- * 进入时先查 /api/staff/me：已是员工直接进入接龙列表（同一微信无需重复输口令）；
+ * 进入时先查 /api/staff/me：已是员工直接进入接龙列表（同一账号无需重复输口令）；
  * 非员工填写员工口令，POST /api/staff/verify 通过后写入 staff_members 并进入列表。
  */
 Page({
@@ -35,7 +35,7 @@ Page({
         return;
       }
       const user = getApp().globalData.user || {};
-      const nick = user.nickname && !['未授权', '微信用户'].includes(user.nickname) ? user.nickname : '';
+      const nick = !isDefaultNickname(user.nickname) ? user.nickname : '';
       this.setData({
         loading: false,
         needLogin: false,

@@ -1,5 +1,5 @@
 /**
- * 微信「隐私接口」统一封装：
+ * 平台「隐私接口」统一封装：
  * - chooseAddress / chooseLocation / choosePoi（地址与选点）
  * - getLocation（当前位置，type 固定 gcj02）
  *
@@ -45,7 +45,7 @@ function toError(err, labels) {
 function call(name, options, labels, normalize) {
   return new Promise((resolve, reject) => {
     if (typeof wx[name] !== 'function') {
-      const error = new Error(labels.unsupported || '当前微信版本过低，请升级后重试');
+      const error = new Error(labels.unsupported || '当前版本过低，请升级后重试');
       error.code = 'unsupported';
       reject(error);
       return;
@@ -63,12 +63,12 @@ function call(name, options, labels, normalize) {
   });
 }
 
-/** 打开微信收货地址。成功返回 { name, phone, detail, postalCode }。 */
+/** 打开系统收货地址。成功返回 { name, phone, detail, postalCode }。 */
 function chooseWechatAddress() {
   return call('chooseAddress', {}, {
-    denied: '未授权使用微信地址，请在小程序设置中开启，或手动填写',
-    unsupported: '当前无法使用微信地址，请手动填写',
-    failed: '无法打开微信地址，请稍后重试或手动填写',
+    denied: '未授权使用收货地址，请在小程序设置中开启，或手动填写',
+    unsupported: '当前无法使用收货地址，请手动填写',
+    failed: '无法打开收货地址，请稍后重试或手动填写',
   }, (res) => ({
     name: res.userName || '',
     phone: String(res.telNumber || '').trim(),
@@ -98,7 +98,7 @@ function getCurrentLocation(options = {}) {
   }, options, { type: 'gcj02' });
   return call('getLocation', params, {
     denied: '未授权位置信息，请在小程序设置中开启位置权限后重试',
-    unsupported: '当前微信版本或小程序未开通定位接口',
+    unsupported: '当前版本或小程序未开通定位接口',
     failed: '获取当前位置失败，请稍后重试',
   }, normalizeLocation);
 }

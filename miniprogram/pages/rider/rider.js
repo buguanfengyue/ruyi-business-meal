@@ -45,7 +45,7 @@ const LOCATION_STATUS_TEXT = {
 
 const LOCATION_HINT = {
   denied: '请在右上角「…」-「设置」中开启「位置信息」权限，用于骑手配送实时定位',
-  unsupported: '请升级微信，并在小程序后台「接口设置」开通 getLocation 位置接口',
+  unsupported: '请升级版本，并在小程序后台「接口设置」开通 getLocation 位置接口',
   failed: '请检查手机定位开关与网络后重试',
 };
 

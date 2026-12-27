@@ -15,13 +15,13 @@
     <view class="grid">
       <view class="feature" data-kind="wechat" bindtap="goInfo">
         <image class="icon-img" src="/images/ui/boss-wechat-cover.jpg" mode="aspectFill" />
-        <text class="bold">老板微信</text>
+        <text class="bold">联系老板</text>
         <text class="tiny">基本信息</text>
       </view>
       <button class="feature share-feature" open-type="share" data-share="invite">
         <image class="icon-img" src="/images/ui/invite.png" mode="aspectFit" />
         <text class="bold">推荐朋友</text>
-        <text class="tiny">分享到微信</text>
+        <text class="tiny">分享给好友</text>
       </button>
       <view class="feature" bindtap="callStore">
         <image class="icon-img" src="/images/ui/call-store.png" mode="aspectFit" />

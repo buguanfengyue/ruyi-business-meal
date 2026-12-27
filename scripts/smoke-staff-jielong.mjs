@@ -308,7 +308,7 @@ try {
   assert.match(detailWxml, /关闭接龙/);
   assert.match(detailWxml, /新增客户订单/);
   assert.match(detailWxml, /我的录入/);
-  assert.match(detailWxml, /复制接龙文字（转发微信）/);
+  assert.match(detailWxml, /复制接龙文字（转发）/);
   assert.match(detailWxml, /bindtap="copyShareText"/);
   assert.match(detailWxml, /bindtap="editEntry"/);
   assert.match(detailWxml, /bindtap="cancelEntry"/);
@@ -338,7 +338,7 @@ try {
   assert.ok(orderRoster > orderMy, '接龙名单与复制按钮在详情页最下方');
   assert.match(detailJs, /\/api\/staff\/jielong\/activities/);
   assert.match(detailJs, /setClipboardData/);
-  assert.match(detailJs, /已复制，可直接粘贴到微信发送/);
+  assert.match(detailJs, /已复制，可直接粘贴发送/);
   assert.match(detailJs, /暂无接龙记录/);
   assert.match(detailJs, /需先同意隐私保护指引才能复制/);
   assert.match(detailJs, /当前《用户隐私保护指引》尚未声明剪切板用途，审核通过后即可一键复制；也可先长按下方接龙文字手动复制/);
@@ -1092,7 +1092,7 @@ try {
   assert.equal(copiedLines[0], `1. 李四 ${PKG_58} 6份`);
   assert.equal(copiedLines[6], `7. 钱七 ${PKG_A} 1000份（改单）`);
   assert.ok(copiedLines.every((line) => !line.includes('今日员工餐') && !line.includes('共')), '复制文本不混入标题/汇总');
-  assert.ok(toastTitles().includes('已复制，可直接粘贴到微信发送'));
+  assert.ok(toastTitles().includes('已复制，可直接粘贴发送'));
 
   // 隐私授权：未同意时点击复制先弹 privacy-popup，同意后自动继续复制成功。
   activePage = detailPage;
@@ -1101,20 +1101,20 @@ try {
   await detailPage.refreshPrivacySetting();
   assert.equal(detailPage.data.privacyNeedAuth, true);
   assert.equal(detailPage.data.privacyContractName, '《用户隐私保护指引》');
-  const copiedToastsBefore = toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length;
+  const copiedToastsBefore = toastTitles().filter((title) => title === '已复制，可直接粘贴发送').length;
   const clipBeforePrivacy = clipboardCalls.length;
   detailPage.copyShareText();
   await wait(0);
   assert.equal(clipboardCalls.length, clipBeforePrivacy + 1);
   assert.equal(clipboardCalls.at(-1), detailPage.data.shareText);
   assert.equal(detailPage.data.privacyShow, true, '未同意隐私指引时先弹出隐私授权弹窗');
-  assert.equal(toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length, copiedToastsBefore, '同意前不提示复制成功');
+  assert.equal(toastTitles().filter((title) => title === '已复制，可直接粘贴发送').length, copiedToastsBefore, '同意前不提示复制成功');
   detailPage.onPrivacyAgree();
   assert.equal(detailPage.data.privacyShow, false);
   assert.equal(detailPage.data.privacyNeedAuth, false);
   assert.equal(privacyAgreed, true);
   assert.equal(
-    toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length,
+    toastTitles().filter((title) => title === '已复制，可直接粘贴发送').length,
     copiedToastsBefore + 1,
     '同意隐私授权后自动继续复制成功',
   );
@@ -1125,7 +1125,7 @@ try {
   detailPage.copyShareText();
   assert.equal(detailPage.data.privacyShow, false);
   assert.equal(
-    toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length,
+    toastTitles().filter((title) => title === '已复制，可直接粘贴发送').length,
     copiedToastsBefore + 2,
   );
   assert.equal(detailPage.data.copyFallbackShow, false);
@@ -1133,7 +1133,7 @@ try {
   // 拒绝隐私授权：明确提示需先同意，并展示可长按手动复制的兜底文字。
   privacyAgreed = false;
   clipboardMode = 'privacy';
-  const copiedToastsBeforeReject = toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length;
+  const copiedToastsBeforeReject = toastTitles().filter((title) => title === '已复制，可直接粘贴发送').length;
   const modalCountBeforeReject = modalCalls.length;
   const toastCountBeforeReject = toastTitles().length;
   detailPage.copyShareText();
@@ -1144,7 +1144,7 @@ try {
   assert.equal(detailPage.data.copyError, '需先同意隐私保护指引才能复制');
   assert.equal(detailPage.data.copyFallbackShow, true, '拒绝隐私授权后展示手动复制兜底');
   assert.equal(detailPage.data.copyFallbackText, detailPage.data.shareText);
-  assert.equal(toastTitles().filter((title) => title === '已复制，可直接粘贴到微信发送').length, copiedToastsBeforeReject, '拒绝时不提示复制成功');
+  assert.equal(toastTitles().filter((title) => title === '已复制，可直接粘贴发送').length, copiedToastsBeforeReject, '拒绝时不提示复制成功');
   assert.equal(modalCalls.length, modalCountBeforeReject, '拒绝时不再用 showModal 叠加在兜底区上');
   assert.equal(toastTitles().length, toastCountBeforeReject, '拒绝时只用兜底区展示提示，不叠 toast');
   detailPage.closeCopyFallback();

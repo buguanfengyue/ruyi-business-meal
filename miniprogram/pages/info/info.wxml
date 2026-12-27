@@ -10,7 +10,7 @@
     </view>
 
     <view class="card qr-card">
-      <view class="section-title">老板微信二维码</view>
+      <view class="section-title">联系老板二维码</view>
       <image
         wx:if="{{image}}"
         class="info-img"

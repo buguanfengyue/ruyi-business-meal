@@ -523,7 +523,7 @@ Page({
       this._copying = false;
       this._privacyRejected = false;
       this.setData({ copyFallbackShow: false, copyFallbackText: '', copyError: '' });
-      toast('已复制，可直接粘贴到微信发送');
+      toast('已复制，可直接粘贴发送');
     };
     const fail = (err) => {
       this._copying = false;

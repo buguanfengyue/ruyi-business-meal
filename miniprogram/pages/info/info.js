@@ -2,8 +2,8 @@ const { getBootstrap } = require('../../utils/bootstrap');
 
 const PAGES = {
   wechat: {
-    title: '老板微信',
-    text: '添加老板微信，咨询定制餐与配送安排。',
+    title: '联系老板',
+    text: '联系老板，咨询定制餐与配送安排。',
     image: '/images/ui/boss-wechat-qr.jpg',
     imageMode: 'aspectFit',
     showStore: true,

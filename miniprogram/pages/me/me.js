@@ -1,11 +1,12 @@
 const { request, ensureLogin } = require('../../utils/request');
-const { maskPhone, toast } = require('../../utils/format');
+const { maskPhone, toast, displayNickname, isDefaultNickname } = require('../../utils/format');
 const { currentAvatar, saveAvatar, persistAvatar } = require('../../utils/avatar');
 const { getPrivacySetting, describePhoneFailure } = require('../../utils/wechat-auth');
 
 Page({
   data: {
     user: getApp().globalData.user || null,
+    displayName: '用户',
     phoneText: '',
     rows: [],
     loggedOut: false,
@@ -54,7 +55,7 @@ Page({
     this._privacyResolve = null;
     this.setData({ privacyShow: false });
     if (resolve) resolve({ event: 'disagree' });
-    toast('未同意隐私保护指引，无法获取微信手机号');
+    toast('未同意隐私保护指引，无法获取手机号');
   },
 
   async load() {
@@ -92,6 +93,7 @@ Page({
     if (!user) return;
     this.setData({
       user,
+      displayName: displayNickname(user.nickname),
       phoneText: maskPhone(user.phone),
       phoneBound: Boolean(user.phone),
       memberName: (user.member && user.member.name) || '会员中心',
@@ -104,8 +106,8 @@ Page({
         { title: '我的地址', value: '', url: '/pages/addresses/addresses', icon: '/images/ui/location.png' },
         { title: '骑手端', value: '实时配送', url: '/pages/rider/rider', icon: '/images/ui/location.png' },
         { title: '员工接龙', value: '固定格式接龙', url: '/pages/staff-jielong/verify/verify', icon: '/images/ui/invite.png' },
-        // 暂时隐藏「同步微信资料」入口，恢复时取消注释：
-        // { title: '微信基本信息', value: user.phone ? '已授权' : '待同步', url: '', action: 'sync', icon: '/images/ui/phone.png' },
+        // 暂时隐藏「同步资料」入口，恢复时取消注释：
+        // { title: '基本信息', value: user.phone ? '已授权' : '待同步', url: '', action: 'sync', icon: '/images/ui/phone.png' },
       ],
     });
   },
@@ -124,15 +126,15 @@ Page({
   tapProfile() {
     if (this.data.loggedOut || !this.data.user) return this.goAuth();
     wx.showModal({
-      title: '同步微信基本信息',
-      content: '将通过微信授权弹窗获取头像、昵称和手机号，需您逐项确认后才会写入账户。是否继续？',
+      title: '同步基本信息',
+      content: '将通过授权弹窗获取头像、昵称和手机号，需您逐项确认后才会写入账户。是否继续？',
       confirmText: '去授权',
       cancelText: '暂不',
       success: ({ confirm }) => {
         if (!confirm) return;
         this.setData({
           showProfile: true,
-          nickname: this.data.user.nickname && !['未授权', '微信用户'].includes(this.data.user.nickname)
+          nickname: !isDefaultNickname(this.data.user.nickname)
             ? this.data.user.nickname
             : '',
           avatarUrl: wx.getStorageSync('ruyiAvatar') || this.data.avatarUrl || '',
@@ -147,7 +149,7 @@ Page({
 
   async onChooseAvatar(e) {
     const tempPath = e.detail && e.detail.avatarUrl;
-    if (!tempPath) return toast('未获得微信头像');
+    if (!tempPath) return toast('未获得头像');
     const avatarUrl = await persistAvatar(tempPath);
     saveAvatar(avatarUrl);
     this.setData({ avatarUrl });
@@ -156,11 +158,11 @@ Page({
 
   async confirmNickname() {
     const nickname = this.data.nickname.trim();
-    if (!nickname) return toast('请通过微信昵称组件填写');
+    if (!nickname) return toast('请通过昵称组件填写');
     const ok = await new Promise((resolve) => {
       wx.showModal({
-        title: '确认微信昵称',
-        content: `将使用微信昵称「${nickname}」作为账户名称，是否确认？`,
+        title: '确认昵称',
+        content: `将使用昵称「${nickname}」作为账户名称，是否确认？`,
         confirmText: '确认',
         cancelText: '取消',
         success: ({ confirm }) => resolve(confirm),
@@ -184,7 +186,7 @@ Page({
     const detail = event.detail || {};
     const code = detail.code;
     if (!code) {
-      let reason = detail.errMsg || '微信未返回 code';
+      let reason = detail.errMsg || '未返回 code';
       try { reason = await describePhoneFailure(detail); } catch (e) { /* 保留基础原因 */ }
       wx.showModal({ title: '手机号授权未完成', content: reason, showCancel: false, confirmText: '知道了' });
       this.refreshPrivacySetting();
@@ -193,7 +195,7 @@ Page({
     const ok = await new Promise((resolve) => {
       wx.showModal({
         title: '确认绑定手机号',
-        content: '已获得微信手机号授权，确认写入账户基本信息？',
+        content: '已获得手机号授权，确认写入账户基本信息？',
         confirmText: '确认绑定',
         cancelText: '取消',
         success: ({ confirm }) => resolve(confirm),

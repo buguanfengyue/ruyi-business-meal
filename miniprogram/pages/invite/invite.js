@@ -1,9 +1,9 @@
 const { request } = require('../../utils/request');
-const { money, formatTime } = require('../../utils/format');
+const { money, formatTime, displayNickname } = require('../../utils/format');
 const { inviteShareMessage } = require('../../utils/share');
 const { isLoggedOutError, goLogin } = require('../../utils/auth');
 
-const present = (rows) => rows.map((r) => Object.assign({}, r, { commissionText: money(r.commission), timeText: formatTime(r.invitedAt) }));
+const present = (rows) => rows.map((r) => Object.assign({}, r, { nickname: displayNickname(r.nickname, '新用户'), commissionText: money(r.commission), timeText: formatTime(r.invitedAt) }));
 const reward = (r) => Object.assign({}, r, { amountText: money(r.amount), thresholdText: money(r.threshold) });
 
 Page({

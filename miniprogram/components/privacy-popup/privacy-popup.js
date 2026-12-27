@@ -1,7 +1,7 @@
 /**
- * 微信隐私授权弹窗。
+ * 隐私授权弹窗。
  *
- * 微信规定：getPhoneNumber 等隐私接口在调用前，必须先让用户同意
+ * 平台规定：getPhoneNumber 等隐私接口在调用前，必须先让用户同意
  * 《用户隐私保护指引》。没有同意时接口会以 errno 112 失败，而且不会自己弹窗，
  * 表现为「点了没反应」。
  *
@@ -22,7 +22,7 @@ Component({
 
     openContract() {
       if (typeof wx.openPrivacyContract !== 'function') {
-        wx.showToast({ title: '当前基础库不支持查看，请升级微信', icon: 'none' });
+        wx.showToast({ title: '当前基础库不支持查看，请升级版本', icon: 'none' });
         return;
       }
       wx.openPrivacyContract({

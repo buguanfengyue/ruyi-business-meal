@@ -27,9 +27,9 @@ function getSdkVersion() {
  * 3. 小程序主体没有手机号快速验证能力（个人主体、未认证、组件未开通）。
  */
 async function describePhoneFailure(detail = {}) {
-  const errMsg = detail.errMsg || '微信未返回 code（可能未获得手机号能力）';
+  const errMsg = detail.errMsg || '未返回 code（可能未获得手机号能力）';
   const setting = await getPrivacySetting();
-  const parts = [`微信返回：${errMsg}`];
+  const parts = [`接口返回：${errMsg}`];
   const sdk = getSdkVersion();
   if (sdk) parts.push(`基础库 ${sdk}`);
   if (setting) {

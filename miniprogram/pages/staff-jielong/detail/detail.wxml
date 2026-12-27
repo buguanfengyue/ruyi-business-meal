@@ -103,7 +103,7 @@
             class="btn-ghost mini copy-btn"
             disabled="{{!entries.length}}"
             bindtap="copyShareText"
-          >复制接龙文字（转发微信）</button>
+          >复制接龙文字（转发）</button>
         </view>
       </view>
       <view wx:if="{{forwardNotice}}" class="forward-notice forward-{{forwardNoticeType}}">{{forwardNotice}}</view>
@@ -124,7 +124,7 @@
           <button class="btn-ghost mini" bindtap="closeCopyFallback">关闭</button>
         </view>
       </view>
-      <view class="label copy-tip">复制后每行均为「序号. 客户姓名 套餐 份数（备注）」纯文字，可直接粘贴到微信发送。</view>
+      <view class="label copy-tip">复制后每行均为「序号. 客户姓名 套餐 份数（备注）」纯文字，可直接粘贴发送。</view>
     </view>
   </block>
 </view>

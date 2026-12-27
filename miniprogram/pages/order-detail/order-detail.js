@@ -312,7 +312,7 @@ Page({
       }
     }
     if (typeof wx.openLocation !== 'function') {
-      toast('当前微信版本不支持打开地图');
+      toast('当前版本不支持打开地图');
       return;
     }
     const rider = (this.data.order && this.data.order.rider) || {};
@@ -383,7 +383,7 @@ Page({
   contactMerchant() {
     const phone = getApp().globalData.storePhone || '15805320100';
     wx.showActionSheet({
-      itemList: [`电话联系 ${phone}`, '老板微信（扫码添加）'],
+      itemList: [`电话联系 ${phone}`, '联系老板（扫码添加）'],
       success: ({ tapIndex }) => {
         if (tapIndex === 0) getApp().callStore();
         else wx.navigateTo({ url: '/pages/info/info?kind=wechat' });

@@ -1,5 +1,5 @@
 const { request } = require('../../utils/request');
-const { toast } = require('../../utils/format');
+const { toast, isDefaultNickname } = require('../../utils/format');
 const { isLoggedOutError, goLogin, isMobilePhone } = require('../../utils/auth');
 const {
   chooseWechatAddress, getCurrentLocation, chooseLocation, choosePoi, placeToDetail,
@@ -90,7 +90,7 @@ Page({
     this.setData({
       editing: true,
       form: {
-        name: user.nickname && user.nickname !== '微信用户' && user.nickname !== '未授权' ? user.nickname : '',
+        name: !isDefaultNickname(user.nickname) ? user.nickname : '',
         phone: isMobilePhone(user.phone) ? user.phone : '',
         detail: '',
         latitude: null,
@@ -166,7 +166,7 @@ Page({
           longitude: null,
         },
       });
-      toast(isMobilePhone(res.phone) ? '已填入微信地址，请确认后保存' : '已填入地址，请补全 11 位手机号后保存');
+      toast(isMobilePhone(res.phone) ? '已填入地址，请确认后保存' : '已填入地址，请补全 11 位手机号后保存');
     } catch (error) {
       toast(error.message);
     }
